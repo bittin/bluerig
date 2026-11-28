@@ -33,6 +33,11 @@ This directory holds:
     written in markdown (bluerig.md); the roff under roff/ is made from
     it by maint/update-man-in.sh.
 
+    For lists shared with the help window, put a blank line after any
+    introductory paragraph. Start each item at the left margin with
+    `-`, `+`, `*` or a number followed by a period, then a space.
+    Ordered lists are numbered from 1 in both outputs.
+
 * hlp/
     The help the program shows on F1, which is the markdown of the
     manual page.

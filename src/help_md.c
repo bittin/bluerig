@@ -649,6 +649,115 @@ md_marker_value (const char *line)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+/** Return the item text and whether the marker is numeric. */
+
+static const char *
+md_list_item (const char *line, gboolean *ordered)
+{
+    const char *p = line;
+
+    while (*p == ' ' && p - line < 3)
+        p++;
+    *ordered = g_ascii_isdigit (*p);
+    if (*ordered)
+    {
+        while (g_ascii_isdigit (*p))
+            p++;
+        if (*p != '.')
+            return NULL;
+    }
+    else if (*p != '-' && *p != '+' && *p != '*')
+        return NULL;
+
+    if (p[1] != ' ' && p[1] != '\t')
+        return NULL;
+    p += 2;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    return p;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+md_thematic_break (const char *line)
+{
+    const char marker = *line;
+    int count = 0;
+
+    if (marker != '-' && marker != '*' && marker != '_')
+        return FALSE;
+
+    for (; *line == marker || *line == ' ' || *line == '\t'; line++)
+        count += *line == marker;
+
+    return *line == '\0' && count >= 3;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/** Render a list and return the index of the next block. */
+
+static int
+md_list (md_ctx_t *ctx, char **lines, int i, const char *item, gboolean ordered)
+{
+    unsigned int number = 1;
+
+    do
+    {
+        char marker[32];
+        char indent[48];
+        gboolean next_ordered = FALSE;
+        int column;
+        int next;
+
+        if (ordered)
+            column = g_snprintf (marker, sizeof (marker), "%u.", number++) + 2;
+        else
+        {
+            g_strlcpy (marker, "-", sizeof (marker));
+            column = 3;
+        }
+        g_snprintf (indent, sizeof (indent), "%c%d%c", CHAR_COLUMN, column, CHAR_COLUMN);
+        g_string_append (ctx->body, marker);
+        if (*item != '\0')
+            md_collect (ctx, item, indent);
+
+        for (i++; lines[i] != NULL; i++)
+        {
+            const char *line = lines[i];
+            const char *continuation = line + strspn (line, " \t");
+
+            if (*continuation == '\0' || md_thematic_break (continuation)
+                || md_list_item (line, &next_ordered) != NULL || strncmp (line, "```", 3) == 0
+                || strncmp (line, "<!--", 4) == 0 || strncmp (line, "<a id=\"", 7) == 0
+                || (line[0] == '#' && line[strspn (line, "#")] == ' ') || line[0] == '>'
+                || (line[0] == '|' && md_table_rule (lines[i + 1]))
+                || (lines[i + 1] != NULL && g_str_has_prefix (lines[i + 1], ": ")))
+                break;
+            md_collect (ctx, continuation, indent);
+        }
+
+        g_strchomp (ctx->para->str);
+        md_inline (ctx->body, ctx->para->str);
+        g_string_set_size (ctx->para, 0);
+        g_string_append_c (ctx->body, '\n');
+
+        next = i;
+        while (lines[next] != NULL && lines[next][strspn (lines[next], " \t")] == '\0')
+            next++;
+        item = lines[next] != NULL ? md_list_item (lines[next], &next_ordered) : NULL;
+        if (item == NULL || ordered != next_ordered
+            || md_thematic_break (lines[next] + strspn (lines[next], " ")))
+            break;
+        i = next;
+    }
+    while (TRUE);
+
+    g_string_append_c (ctx->body, '\n');
+    return i;
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 static void
 md_parse (md_ctx_t *ctx, const char *text)
@@ -661,6 +770,8 @@ md_parse (md_ctx_t *ctx, const char *text)
     for (i = 0; lines[i] != NULL; i++)
     {
         char *line = lines[i];
+        const char *item;
+        gboolean ordered;
         int level;
 
         if (ctx->code)
@@ -748,10 +859,18 @@ md_parse (md_ctx_t *ctx, const char *text)
             continue;
         }
 
-        if (line[0] == '\0')
+        if (line[strspn (line, " \t")] == '\0')
         {
             md_flush (ctx);
             ctx->term = FALSE;
+            continue;
+        }
+
+        if (ctx->para->len == 0 && (item = md_list_item (line, &ordered)) != NULL
+            && !md_thematic_break (line + strspn (line, " ")))
+        {
+            ctx->term = FALSE;
+            i = md_list (ctx, lines, i, item, ordered) - 1;
             continue;
         }
 
