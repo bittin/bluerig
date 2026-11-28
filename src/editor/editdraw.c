@@ -373,33 +373,47 @@ edit_status_window (WEdit *edit)
                     edit->modified != 0 ? 'M' : '-', macro_index < 0 ? '-' : 'R',
                     edit->overwrite == 0 ? '-' : 'O');
     }
+    x += 6 + 2;
 
-    if (indicator_len > 0 && cols - right_reserved >= x + 6)
+    if (indicator_len > 0 && cols - right_reserved >= x - 2)
     {
         edit_move (cols - right_reserved, 0);
         tty_print_string (indicator);
     }
 
-    if (cols > 30)
+    /* The position goes on the top line as in the fullscreen window, out of the way of a window
+       below, and to the bottom line when the top one has no room for it.
+       At the end of file it shows <EOF>, otherwise the current character as is (if printable),
+       as decimal and as hex. */
     {
-        edit_move (2, w->rect.lines - 1);
-        tty_printf ("%3ld %5ld/%ld %6ld/%ld", edit->curs_col + edit->over_col,
-                    edit->buffer.curs_line + 1, edit->buffer.lines + 1, (long) edit->buffer.curs1,
-                    (long) edit->buffer.size);
-    }
+        char *character_code = format_character_code (edit);
+        char *position = g_strdup_printf ("%3ld %5ld/%ld %6ld/%ld", edit->curs_col + edit->over_col,
+                                          edit->buffer.curs_line + 1, edit->buffer.lines + 1,
+                                          (long) edit->buffer.curs1, (long) edit->buffer.size);
+        const int position_len = (int) strlen (position);
+        const int code_len = (int) strlen (character_code) + 2;
+        const int top_end = cols - right_reserved - 1;
 
-    /*
-     * If we are at the end of file, print <EOF>,
-     * otherwise print the current character as is (if printable),
-     * as decimal and as hex.
-     */
-    if (cols > 42)
-    {
-        char *character_code;
+        if (x + position_len + 1 + code_len <= top_end)
+        {
+            edit_move (x, 0);
+            tty_printf ("%s [%s]", position, character_code);
+        }
+        else
+        {
+            if (cols > 30)
+            {
+                edit_move (2, w->rect.lines - 1);
+                tty_print_string (position);
+            }
+            if (cols > 42)
+            {
+                edit_move (32, w->rect.lines - 1);
+                tty_printf ("[%s]", character_code);
+            }
+        }
 
-        edit_move (32, w->rect.lines - 1);
-        character_code = format_character_code (edit);
-        tty_printf ("[%s]", character_code);
+        g_free (position);
         g_free (character_code);
     }
 

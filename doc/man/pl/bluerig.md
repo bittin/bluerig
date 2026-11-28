@@ -526,8 +526,7 @@ inne. Zobacz
 **Toggle sticky windows**
 : Gdy przeciągasz róg okna, ramki sąsiednich okien przesuwają się razem z nim,
 więc okna zachowują wspólną krawędź. Tam, gdzie w rogu spotykają się cztery
-okna, można naraz przesunąć krawędź poziomą i pionową. Krawędź, która na
-początku leżała na brzegu ekranu, zostaje tam. Gdy przesuwana krawędź dojdzie
+okna, można naraz przesunąć krawędź poziomą i pionową. Gdy przesuwana krawędź dojdzie
 do innego okna, to okno też zaczyna zmieniać rozmiar. Każde okno ma
 najmniejszy rozmiar. Esc anuluje zmianę. Okno przeciągane za tytuł przesuwa
 się samo.

@@ -527,8 +527,7 @@ symbols of the file and others. See
 **Toggle sticky windows**
 : When you drag the corner of a window, the frames of the next windows move
 with it, so the windows keep a common border. Where four windows meet in a
-corner, you can move the horizontal and the vertical border at once. A border
-that was on the edge of the screen at the start stays there. When the border
+corner, you can move the horizontal and the vertical border at once. When the border
 you move reaches another window, that window starts to resize too. Every
 window has a minimum size. Esc cancels the change. A window dragged by its
 title moves alone.

@@ -986,8 +986,7 @@ Passa la finestra tra lo schermo intero e la sua dimensione.
 Quando si trascina l'angolo di una finestra, le cornici delle finestre
 vicine si spostano con esso, così le finestre mantengono un bordo comune. Dove
 quattro finestre si incontrano in un angolo, si possono spostare insieme il
-bordo orizzontale e quello verticale. Un bordo che all'inizio era sul bordo
-dello schermo resta lì. Quando il bordo che si sposta raggiunge un'altra
+bordo orizzontale e quello verticale. Quando il bordo che si sposta raggiunge un'altra
 finestra, anche quella comincia a ridimensionarsi. Ogni finestra ha una
 dimensione minima. Esc annulla la modifica. Una finestra trascinata per il
 titolo si sposta da sola.

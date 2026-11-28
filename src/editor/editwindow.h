@@ -109,10 +109,6 @@ struct WEditWindow
     // bottom (horizontal)
     unsigned int moved_vedge : 1;
     unsigned int moved_hedge : 1;
-    // its right side and its bottom were on the edge of the screen when the resize began: they
-    // stay there
-    unsigned int pin_right : 1;
-    unsigned int pin_bottom : 1;
     // a move or resize of it is going on: Esc puts every window back where it was then
     unsigned int drag_open : 1;
     // the move or resize has changed it by itself, sticky windows off
