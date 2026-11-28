@@ -174,6 +174,80 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+START_TEST (test_bullet_list)
+{
+    char *body;
+
+    body = convert_body ("# Keys\n"
+                         "- **Save** the file\n"
+                         "  with its current name.  \n"
+                         "  `F2` opens the dialog.\n"
+                         "+ Find\n"
+                         "* Quit\n"
+                         "\n"
+                         "After.\n");
+    mctest_assert_str_eq (body,
+                          "-" COL "3" COL B "Save" N " the file with its current name.\n" COL
+                          "3" COL B "F2" N " opens the dialog.\n"
+                          "-" COL "3" COL "Find\n"
+                          "-" COL "3" COL "Quit\n\n"
+                          "After.\n\n");
+    g_free (body);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+START_TEST (test_ordered_list)
+{
+    char *body;
+
+    body = convert_body ("# Keys\n"
+                         "3. Open\n"
+                         "\n"
+                         "1. Save\n"
+                         "- Quit\n"
+                         "\n"
+                         "```\n"
+                         "1. Literal\n"
+                         "```\n"
+                         "\n"
+                         "1. Restart\n");
+    mctest_assert_str_eq (body,
+                          "1." COL "4" COL "Open\n"
+                          "2." COL "4" COL "Save\n\n"
+                          "-" COL "3" COL "Quit\n\n"
+                          "1. Literal\n\n"
+                          "1." COL "4" COL "Restart\n\n");
+    g_free (body);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+START_TEST (test_empty_list_items)
+{
+    char *body;
+
+    body = convert_body ("# Keys\n"
+                         "1. Open\n"
+                         "2. \n"
+                         "3. Save\n"
+                         "\n"
+                         "- \n"
+                         "- Quit\n");
+    mctest_assert_str_eq (body,
+                          "1." COL "4" COL "Open\n"
+                          "2.\n"
+                          "3." COL "4" COL "Save\n\n"
+                          "-\n"
+                          "-" COL "3" COL "Quit\n\n");
+    g_free (body);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -186,6 +260,9 @@ main (void)
     tcase_add_test (tc_core, test_table_wide_cell);
     tcase_add_test (tc_core, test_code_span);
     tcase_add_test (tc_core, test_no_rule_no_table);
+    tcase_add_test (tc_core, test_bullet_list);
+    tcase_add_test (tc_core, test_ordered_list);
+    tcase_add_test (tc_core, test_empty_list_items);
 
     return mctest_run_all (tc_core);
 }
