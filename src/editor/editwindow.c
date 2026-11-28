@@ -502,8 +502,7 @@ sticky_mark (WEditWindow *win, const sticky_edge_t *edges, int n)
 /* --------------------------------------------------------------------------------------------- */
 
 /* Resize win by dx columns and dy rows at its bottom right corner, its sticky neighbors along: an
-   edge of it with windows after it moves with them, and a side that was on the edge of the area
-   when the resize began stays there */
+   edge of it with windows after it moves with them, and none goes past the edge of the area */
 static void
 sticky_resize (WEditWindow *win, int dx, int dy)
 {
@@ -521,7 +520,7 @@ sticky_resize (WEditWindow *win, int dx, int dy)
         const sticky_edge_t *e = &edges[k];
         int d = e->vertical ? dx : dy;
 
-        if (d == 0 || (e->vertical ? win->pin_right : win->pin_bottom))
+        if (d == 0)
             continue;
 
         d = sticky_edge_clamp (e, &a, d);
@@ -579,17 +578,12 @@ drag_begin (WEditWindow *win)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* The resize begins, from where win is now: which sides of it stay on the edge of the screen;
-   with sticky windows, the neighbors that will resize along drawn as dragged */
+/* The resize begins, from where win is now: with sticky windows, the neighbors that will resize
+   along drawn as dragged */
 static void
 resize_begin (WEditWindow *win)
 {
     Widget *w = WIDGET (win);
-    WRect a;
-
-    edit_window_area (DIALOG (w->owner), &a);
-    win->pin_right = (w->rect.x + w->rect.cols == a.x + a.cols);
-    win->pin_bottom = (w->rect.y + w->rect.lines == a.y + a.lines);
 
     if (edit_options.sticky_windows)
         sticky_resize (win, 0, 0);
@@ -663,7 +657,6 @@ drag_end (WEditWindow *win, gboolean keep)
 
             ow->dragged_along = ow->moved_vedge = ow->moved_hedge = 0;
         }
-    win->pin_right = win->pin_bottom = 0;
     win->drag_own = 0;
     win->drag_own_dx = win->drag_own_dy = 0;
 

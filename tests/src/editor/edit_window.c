@@ -552,8 +552,10 @@ START_TEST (test_window_sticky_side_by_side)
     test_assert_rect (&WIDGET (a)->rect, 1, 0, 22, 74);
     test_assert_rect (&WIDGET (b)->rect, 1, 74, 22, 6);
 
-    // the bottom on the bottom of the screen does not move
+    // the bottom on the bottom of the screen goes up, and back down no further than it
     sticky_keys (&a->window, CK_Up, 3);
+    test_assert_rect (&WIDGET (a)->rect, 1, 0, 19, 74);
+    sticky_keys (&a->window, CK_Down, 10);
     test_assert_rect (&WIDGET (a)->rect, 1, 0, 22, 74);
 
     ck_assert (edit_window_handle_move_resize (&a->window, CK_Enter));
@@ -763,7 +765,7 @@ END_TEST
 /* --------------------------------------------------------------------------------------------- */
 
 /* A side grown to the edge of the screen in a resize comes back in it; a side on the edge when it
-   began stays; a window partly off the screen shrinks */
+   began goes no further and comes back in; a window partly off the screen shrinks */
 START_TEST (test_window_sticky_screen_edge)
 {
     test_window_t *a = sticky_window_new (1, 0, 10, 60);
@@ -778,12 +780,12 @@ START_TEST (test_window_sticky_screen_edge)
     sticky_keys (&a->window, CK_Right, 5);
     ck_assert (edit_window_handle_move_resize (&a->window, CK_Enter));
 
-    // on the edge when the resize began: it stays
+    // on the edge when the resize began: it goes no further, but comes off it
     ck_assert (edit_window_handle_move_resize (&a->window, CK_WindowResize));
     sticky_keys (&a->window, CK_Right, 5);
     sticky_keys (&a->window, CK_Left, 3);
     ck_assert (edit_window_handle_move_resize (&a->window, CK_Enter));
-    test_assert_rect (&WIDGET (a)->rect, 1, 0, 10, 80);
+    test_assert_rect (&WIDGET (a)->rect, 1, 0, 10, 77);
 
     ck_assert (edit_window_handle_move_resize (&off->window, CK_WindowResize));
     sticky_keys (&off->window, CK_Left, 5);

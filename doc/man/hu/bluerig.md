@@ -538,8 +538,7 @@ befejezi.
 **Toggle sticky windows**
 : Ha egy ablak sarkát húzza, a szomszédos ablakok keretei vele mozognak, így
 az ablakoknak közös határa marad. Ahol négy ablak találkozik egy sarokban, a
-vízszintes és a függőleges határ egyszerre mozgatható. Az a határ, amely
-kezdetben a képernyő szélén volt, ott marad. Ha a mozgatott határ egy másik
+vízszintes és a függőleges határ egyszerre mozgatható. Ha a mozgatott határ egy másik
 ablakhoz ér, az az ablak is méreteződni kezd. Minden ablaknak van legkisebb
 mérete. Az Esc visszavonja a változtatást. A címénél fogva húzott ablak
 egyedül mozog.

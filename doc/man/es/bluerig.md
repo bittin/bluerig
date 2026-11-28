@@ -536,8 +536,7 @@ referencias, los símbolos del archivo y otras. Véase
 : Al arrastrar la esquina de una ventana, los marcos de las ventanas vecinas
 se mueven con ella, y las ventanas conservan un borde común. Donde cuatro
 ventanas se juntan en una esquina, se mueven a la vez el borde horizontal y
-el vertical. Un borde que estaba en el borde de la pantalla al empezar se
-queda allí. Cuando el borde que se mueve llega a otra ventana, esa ventana
+el vertical. Cuando el borde que se mueve llega a otra ventana, esa ventana
 también empieza a cambiar de tamaño. Cada ventana tiene un tamaño mínimo.
 Esc cancela el cambio. Una ventana arrastrada por su título se mueve sola.
 El ajuste se guarda como
