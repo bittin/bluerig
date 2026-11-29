@@ -175,10 +175,12 @@ project_git_files (const char *root)
         return NULL;
     }
     /* -z: the names as they are, ended by a NUL, quotes and new lines in them too; the last one
-       is followed by the NUL that ends the output */
+       is followed by the NUL that ends the output.  A file in a merge conflict is in the index
+       once for each side, one after the other: it is listed once */
     files = g_ptr_array_new_with_free_func (g_free);
     for (name = out; *name != '\0' && files->len < PROJECT_FILES_MAX; name += strlen (name) + 1)
-        g_ptr_array_add (files, g_strdup (name));
+        if (files->len == 0 || strcmp (g_ptr_array_index (files, files->len - 1), name) != 0)
+            g_ptr_array_add (files, g_strdup (name));
     g_free (out);
     return files;
 }

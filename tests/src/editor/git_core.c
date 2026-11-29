@@ -584,6 +584,31 @@ test_refs (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static void
+test_output_limit (void)
+{
+    const char *args[] = { "--version", NULL };
+    git_output_t full, limited;
+
+    g_assert_true (git_run (NULL, args, NULL, &full));
+    g_assert_cmpint (full.status, ==, 0);
+    g_assert_cmpuint (full.out->len, >, 3);
+
+    g_assert_true (git_run_limited (NULL, args, 3, &limited));
+    g_assert_true (limited.truncated);
+    g_assert_cmpstr (limited.out->str, ==, "git");
+    git_output_clear (&limited);
+
+    g_assert_true (git_run_limited (NULL, args, full.out->len, &limited));
+    g_assert_false (limited.truncated);
+    g_assert_cmpint (limited.status, ==, 0);
+    g_assert_cmpstr (limited.out->str, ==, full.out->str);
+    git_output_clear (&limited);
+    git_output_clear (&full);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (int argc, char **argv)
 {
@@ -613,7 +638,10 @@ main (int argc, char **argv)
     g_test_add_func ("/git/parse_name_status", test_parse_name_status);
     git_path = g_find_program_in_path ("git");
     if (git_path != NULL)
+    {
         g_test_add_func ("/git/repository", test_repository);
+        g_test_add_func ("/git/output_limit", test_output_limit);
+    }
     g_free (git_path);
     result = g_test_run ();
     remove_tree (top);

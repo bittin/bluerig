@@ -20,7 +20,8 @@ typedef struct
 {
     GString *out;
     GString *err;
-    int status; /* the exit code, -1 when git did not run or was killed */
+    int status;         /* the exit code, -1 when git did not run or was killed */
+    gboolean truncated; /* the output limit was exceeded */
 } git_output_t;
 
 /* A file of the status: in the index (@code the X of git status) or in the work tree (the Y) */
@@ -108,6 +109,8 @@ gboolean git_signs_commits (const char *root);
    none); FALSE when it could not be started.  Free @output with git_output_clear() */
 gboolean git_run (const char *root, const char *const *args, const char *const *env,
                   git_output_t *output);
+gboolean git_run_limited (const char *root, const char *const *args, gsize limit,
+                          git_output_t *output);
 void git_output_clear (git_output_t *output);
 /* What git said of the failure: its errors, else its output, else the exit code */
 char *git_output_error (const git_output_t *output);

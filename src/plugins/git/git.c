@@ -42,6 +42,7 @@
 #include "lib/global.h"
 #include "lib/event.h"
 #include "lib/mcconfig.h"
+#include "lib/plugin-service.h"
 
 #include "src/editor/edit-impl.h"
 #include "src/editor/editwidget.h"
@@ -255,14 +256,49 @@ git_file_close (void *data, void *edit)
 /* --------------------------------------------------------------------------------------------- */
 
 static mc_ep_result_t
+git_project_action (git_t *git, const char *method)
+{
+    GVariant *reply;
+    gboolean ok;
+
+    if (git->home != NULL || git->host->service_call == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    reply = git->host->service_call (git->host, "project", method, NULL, NULL);
+    if (reply == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    ok = g_variant_get_boolean (reply);
+    g_variant_unref (reply);
+    return ok ? MC_EPR_OK : MC_EPR_FAILED;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static mc_ep_result_t
+git_act_changed_files (void *data, void *edit)
+{
+    (void) edit;
+    return git_project_action (data, "toggle-changed-files");
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static mc_ep_result_t
 git_act_status (void *data, void *edit)
 {
+    const mc_ep_result_t result = git_project_action (data, "open-status");
+
+    if (result != MC_EPR_NOT_SUPPORTED)
+        return result;
     return git_run_command (data, GIT_CMD_STATUS, edit) ? MC_EPR_OK : MC_EPR_FAILED;
 }
 
 static mc_ep_result_t
 git_act_log (void *data, void *edit)
 {
+    const mc_ep_result_t result = git_project_action (data, "open-log");
+
+    if (result != MC_EPR_NOT_SUPPORTED)
+        return result;
     return git_run_command (data, GIT_CMD_LOG, edit) ? MC_EPR_OK : MC_EPR_FAILED;
 }
 
@@ -543,6 +579,148 @@ git_startup (void *data)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static gboolean
+git_status_read (const char *root, GPtrArray *staged, GPtrArray *unstaged, git_branch_t *branch,
+                 gboolean all_untracked)
+{
+    const char *args[] = { "status",
+                           "--porcelain=v2",
+                           "-z",
+                           "--branch",
+                           all_untracked ? "--untracked-files=all" : NULL,
+                           NULL };
+    git_output_t out;
+    const gboolean ok = git_run (root, args, NULL, &out) && out.status == 0;
+
+    if (ok)
+        git_parse_status (out.out->str, out.out->len, staged, unstaged, branch);
+    git_output_clear (&out);
+    return ok;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static GVariant *
+git_service_call (void *data, const char *method, GVariant *args, GError **error)
+{
+    GVariant *reply = NULL;
+    GVariantBuilder files;
+    git_branch_t branch = { 0 };
+    GPtrArray *changes[2];
+    const char *path;
+    char *root;
+    guint side, i;
+
+    if (strcmp (method, "return-project") == 0)
+    {
+        git_t *git = data;
+
+        if (git->win != NULL)
+            git_window_return_project (git->win);
+        return g_variant_new_boolean (TRUE);
+    }
+    if (strcmp (method, "select-status-file") == 0)
+    {
+        git_t *git = data;
+        guint64 dock;
+        const char *file;
+        gsize len;
+
+        if (git->win == NULL || git->root == NULL || args == NULL
+            || !g_variant_lookup (args, "project-dock", "t", &dock) || dock == 0
+            || dock != git->win->project_dock || !g_variant_lookup (args, "file", "^&ay", &file))
+            return g_variant_new_boolean (FALSE);
+
+        len = strlen (git->root);
+        return g_variant_new_boolean (strncmp (file, git->root, len) == 0 && file[len] == '/'
+                                      && git_window_select_path (git->win, file + len + 1));
+    }
+    if (strcmp (method, "open-status") == 0 || strcmp (method, "open-log") == 0)
+    {
+        if (args == NULL || !g_variant_lookup (args, "path", "^&ay", &path))
+            return NULL;
+        root = git_toplevel (path);
+        if (root == NULL)
+            return NULL;
+        git_t *git = data;
+        const gboolean log_tab = strcmp (method, "open-log") == 0;
+        const char *selection = NULL;
+        char *real = NULL, *file = NULL;
+        gboolean opened, focus_diff = FALSE;
+        guint64 dock = 0;
+        gint64 line = 0;
+
+        if (!log_tab && g_variant_lookup (args, "selection", "^&ay", &selection))
+        {
+            real = realpath (path, NULL);
+            file = g_build_filename (real != NULL ? real : path, selection, (char *) NULL);
+        }
+        (void) g_variant_lookup (args, "project-dock", "t", &dock);
+        (void) g_variant_lookup (args, "focus-diff", "b", &focus_diff);
+        (void) g_variant_lookup (args, "line", "x", &line);
+        if (focus_diff && dock != 0 && git->win != NULL && git->win->project_dock == dock
+            && git->win->tab == GIT_TAB_STATUS && g_strcmp0 (git->root, root) == 0)
+        {
+            // Switching from the editor reuses the comparison window at its current size.
+            git_window_reload (git->win);
+            g_free (root);
+            opened = TRUE;
+        }
+        else
+            opened = git_window_open_root (git, root, log_tab ? GIT_TAB_LOG : GIT_TAB_STATUS,
+                                           (unsigned long) dock);
+        if (opened && file != NULL)
+        {
+            const gsize len = strlen (git->root);
+
+            const gboolean selected = strncmp (file, git->root, len) == 0 && file[len] == '/'
+                && git_window_select_path (git->win, file + len + 1);
+
+            if (focus_diff)
+                opened =
+                    selected && git_window_focus_diff (git->win, (int) CLAMP (line, 0, G_MAXINT));
+        }
+        free (real);
+        g_free (file);
+        return g_variant_new_boolean (opened);
+    }
+    if (strcmp (method, "status") != 0)
+    {
+        g_set_error (error, MC_SERVICE_ERROR, MC_SERVICE_ERROR_METHOD, "git: no method %s", method);
+        return NULL;
+    }
+    if (args == NULL || !g_variant_lookup (args, "path", "^&ay", &path))
+        return NULL;
+    root = git_toplevel (path);
+    if (root == NULL)
+        return NULL;
+
+    for (side = 0; side < G_N_ELEMENTS (changes); side++)
+        changes[side] = g_ptr_array_new_with_free_func (git_change_free);
+    if (git_status_read (root, changes[0], changes[1], &branch, TRUE))
+    {
+        g_variant_builder_init (&files, G_VARIANT_TYPE ("a(ayyb)"));
+        for (side = 0; side < G_N_ELEMENTS (changes); side++)
+            for (i = 0; i < changes[side]->len; i++)
+            {
+                const git_change_t *change = g_ptr_array_index (changes[side], i);
+
+                g_variant_builder_add (&files, "(^ayyb)", change->path, (guchar) change->code,
+                                       side == 0);
+            }
+        reply =
+            g_variant_new_parsed ("{'root': <%@ay>, 'files': <%@a(ayyb)>}",
+                                  g_variant_new_bytestring (root), g_variant_builder_end (&files));
+    }
+    for (side = 0; side < G_N_ELEMENTS (changes); side++)
+        g_ptr_array_unref (changes[side]);
+    git_branch_clear (&branch);
+    g_free (root);
+    return reply;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void *
 git_open (mc_editor_host_t *host, void *editor_dialog)
 {
@@ -572,6 +750,8 @@ git_open (mc_editor_host_t *host, void *editor_dialog)
         git->commands[i] = host->command_id (host, git_commands[i].name);
     if (host->service_connect != NULL)
         git->terminal_signal = host->service_connect (host, "terminal", git_terminal_finished, git);
+    if (host->service_register != NULL)
+        git->service = host->service_register (host, "git", git_service_call, git, NULL);
     if (host->startup_option (host, "git") != NULL)
         host->call_later (host, git_startup, git);
     return git;
@@ -584,6 +764,8 @@ git_close (void *data)
 {
     git_t *git = (git_t *) data;
 
+    if (git->service)
+        git->host->service_unregister (git->host, "git");
     if (git->terminal_signal != 0)
         git->host->service_disconnect (git->host, git->terminal_signal);
     if (git->win != NULL)
@@ -614,12 +796,14 @@ static const mc_ep_action_t git_actions[] = {
     { "Status", git_act_status },
     { "Log", git_act_log },
     { "Commit", git_act_commit },
+    { "Changed files only", git_act_changed_files },
 };
 
 static const mc_ep_cmd_menu_entry_t git_menu[] = {
     { MC_EP_MENU_COMMAND, NULL, 0, NULL },
-    { MC_EP_MENU_COMMAND, N_ ("Git status"), GIT_ACT_STATUS, NULL },
-    { MC_EP_MENU_COMMAND, N_ ("Git log"), GIT_ACT_LOG, NULL },
+    { N_ ("&Git"), N_ ("Changed files onl&y"), GIT_ACT_CHANGED_FILES, NULL },
+    { N_ ("&Git"), N_ ("Git &status"), GIT_ACT_STATUS, NULL },
+    { N_ ("&Git"), N_ ("Git &log"), GIT_ACT_LOG, NULL },
     { MC_EP_MENU_COMMAND, N_ ("Git commit..."), GIT_ACT_COMMIT, NULL },
 };
 
@@ -746,21 +930,19 @@ git_forget_log (git_t *git)
 void
 git_read_status (git_t *git)
 {
-    const char *args[] = { "status", "--porcelain=v2", "-z", "--branch", NULL };
-    git_output_t o;
-
     g_ptr_array_set_size (git->staged, 0);
     g_ptr_array_set_size (git->unstaged, 0);
     git_branch_clear (&git->branch);
     if (git->root == NULL)
         return;
-    if (git_run (git->root, args, NULL, &o) && o.status == 0)
-        git_parse_status (o.out->str, o.out->len, git->staged, git->unstaged, &git->branch);
-    git_output_clear (&o);
+    (void) git_status_read (git->root, git->staged, git->unstaged, &git->branch,
+                            git->win != NULL && git->win->project_dock != 0);
     if ((git->commits != NULL || git->graph_commits != NULL)
         && (g_strcmp0 (git->log_head, git->branch.sha) != 0
             || g_strcmp0 (git->log_branch, git->branch.head) != 0))
         git_forget_log (git);
+    if (git->service)
+        git->host->service_emit (git->host, "git", "changed", NULL);
 }
 
 /* --------------------------------------------------------------------------------------------- */

@@ -54,15 +54,24 @@ whole Git window, and the commit message stays for the next time.
 | 1, 2, 3 | Status, Log and Graph tabs |
 | Tab | Next window: changes, staged, diff |
 | Right | From the list to the diff |
-| Enter, Left at the left edge | Leave the diff |
+| Left at the left edge | Leave the diff |
+| Enter | In a two-way Project diff, go to the next change. In standalone Git, leave the diff |
+| n, Space | Next change in a two-way Project diff |
+| p, Backspace | Previous change in a two-way Project diff |
+| Ctrl-S | Toggle syntax highlighting in a two-way diff |
 | F5, Ctrl-R | Read everything again |
 | F6 | git push |
 | F7 | git pull |
 | Shift-F5 | git fetch |
 | Shift-F7, b | Branches |
 | F1 | This help |
-| Esc | Leave the diff or the commit files, else close the Git window |
+| Esc | In a Project diff, keep focus there. Otherwise leave the diff or the commit files, or close the Git window |
 | F10 | Close the Git window |
+
+With the diffviewer plugin loaded, a text file opens in two columns. The
+Status tab compares the index with the working tree or HEAD with the index.
+A commit file compares the first parent with the commit. In the comparison
+F7 or / opens search in a two-way Project diff, and Shift-F7 continues it. In standalone Git, / opens search and n continues it.
 
 In the diff window Up, Down, PgUp, PgDn, Home, End and Space scroll the text,
 Right and Left scroll it sideways.
@@ -73,11 +82,18 @@ for a password or an SSH key passphrase.
 **Status tab**
 
 Unstaged changes, including the files git does not track (*?*), and staged
-changes. A file with a merge conflict is marked *U*.
+changes. A file with a merge conflict is marked *U*. With diffviewer
+loaded, selecting it shows the local version, the merge result calculated
+from the common ancestor, and the incoming version. Press Right to focus the
+merge. [ and ] move between unresolved conflicts. F5 and F6 take the left
+and right changes into the result. Shift-F5 and Shift-F6 remove those choices.
+F2 saves the resolved result to the working tree. Space in the status list
+stages the saved file.
 
 |  |  |
 |--|--|
-| Enter, Space | Stage or unstage the file |
+| Space | Stage or unstage the file |
+| Enter | From Project, focus the diff. In standalone Git, stage or unstage the file |
 | a | Stage all or unstage all |
 | F2, c | To the commit message; F2 there commits |
 | F3, A | Amend the last commit |

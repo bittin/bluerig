@@ -66,7 +66,9 @@ typedef struct
 
 /*** file scope variables ************************************************************************/
 
-static GArray *right = NULL;      // dock_entry_t, from the top
+static GArray *right = NULL;  // dock_entry_t, from the top
+// Shares of right-dock windows temporarily moved out by the user.
+static GHashTable *floating_right = NULL;
 static GPtrArray *bottom = NULL;  // WEditWindow, the tabs in their order
 static WEditWindow *tab = NULL;   // the one of them seen
 // the sizes of the docks, in percent of the screen; set: not taken from the window that comes
@@ -154,6 +156,15 @@ dock_dialog (const WEditWindow *win)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static int
+dock_right_cols (const WRect *area)
+{
+    return CLAMP (area->cols * right_pct / 100, DOCK_RIGHT_MIN,
+                  MAX (DOCK_RIGHT_MIN, area->cols - DOCK_CENTER_COLS));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* The columns of the column at the right and the lines of the row at the bottom in the area @a,
    0 for one with no window */
 static void
@@ -162,8 +173,7 @@ dock_sizes (const WRect *a, int *cols, int *lines)
     *cols = 0;
     *lines = 0;
     if (right != NULL && right->len != 0)
-        *cols = CLAMP (a->cols * right_pct / 100, DOCK_RIGHT_MIN,
-                       MAX (DOCK_RIGHT_MIN, a->cols - DOCK_CENTER_COLS));
+        *cols = dock_right_cols (a);
     if (bottom != NULL && bottom->len != 0)
         *lines = CLAMP (a->lines * bottom_pct / 100, DOCK_BOTTOM_MIN,
                         MAX (DOCK_BOTTOM_MIN, a->lines - DOCK_CENTER_LINES));
@@ -217,6 +227,8 @@ edit_dock_remove (WEditWindow *win)
     WDialog *h = dock_dialog (win);
     int i;
 
+    if (floating_right != NULL)
+        g_hash_table_remove (floating_right, win);
     i = dock_right_index (win);
     if (i >= 0)
         g_array_remove_index (right, (guint) i);
@@ -232,6 +244,68 @@ edit_dock_remove (WEditWindow *win)
     }
     if (h != NULL)
         edit_dock_arrange (h);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+edit_dock_replace_right (WEditWindow *old, WEditWindow *old_second, WEditWindow *first,
+                         WEditWindow *second)
+{
+    WDialog *h = dock_dialog (old);
+    int index = dock_right_index (old);
+    const int other = old_second != NULL ? dock_right_index (old_second) : -1;
+    dock_entry_t entry;
+
+    if (h == NULL || index < 0 || dock_dialog (first) != h
+        || (old_second != NULL && (other < 0 || other == index))
+        || (second != NULL && dock_dialog (second) != h))
+        return FALSE;
+    entry = g_array_index (right, dock_entry_t, index);
+    if (old_second != NULL)
+    {
+        entry.share += g_array_index (right, dock_entry_t, other).share;
+        g_array_remove_index (right, (guint) other);
+        if (other < index)
+            index--;
+    }
+    entry.win = first;
+    if (floating_right != NULL)
+    {
+        g_hash_table_remove (floating_right, first);
+        if (second != NULL)
+            g_hash_table_remove (floating_right, second);
+    }
+    if (second != NULL)
+    {
+        dock_entry_t next = { second, MAX (1, entry.share / 2) };
+
+        entry.share = MAX (1, entry.share - next.share);
+        g_array_insert_val (right, (guint) index + 1, next);
+    }
+    g_array_index (right, dock_entry_t, index) = entry;
+    edit_dock_arrange (h);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+edit_dock_insert_right_after (WEditWindow *anchor, WEditWindow *win)
+{
+    WDialog *h = dock_dialog (anchor);
+    const int index = dock_right_index (anchor);
+    dock_entry_t entry;
+
+    if (h == NULL || index < 0 || dock_dialog (win) != h || edit_dock_side (win) != EDIT_DOCK_NONE)
+        return FALSE;
+    if (floating_right != NULL)
+        g_hash_table_remove (floating_right, win);
+    entry.win = win;
+    entry.share = g_array_index (right, dock_entry_t, index).share;
+    g_array_insert_val (right, (guint) index + 1, entry);
+    edit_dock_arrange (h);
     return TRUE;
 }
 
@@ -461,24 +535,68 @@ edit_dock_dragged (WEditWindow *win, gboolean moved)
     WDialog *h = dock_dialog (win);
     const Widget *w = CONST_WIDGET (win);
     WRect a;
-    int i;
+    int i, cols, lines;
 
     if (h == NULL)
         return;
-    if (moved)
-    {
-        // a window moved out of its dock stands by itself where it was put
-        (void) edit_dock_remove (win);
-        return;
-    }
     edit_window_area (h, &a);
     i = dock_right_index (win);
+    if (moved)
+    {
+        const gpointer saved_share =
+            floating_right != NULL ? g_hash_table_lookup (floating_right, win) : NULL;
+        const int share =
+            i >= 0 ? g_array_index (right, dock_entry_t, i).share : GPOINTER_TO_INT (saved_share);
+
+        dock_sizes (&a, &cols, &lines);
+        if (share > 0 && cols == 0)
+            cols = dock_right_cols (&a);
+        if (share > 0 && w->rect.x + w->rect.cols / 2 >= a.x + a.cols - cols
+            && w->rect.x < a.x + a.cols)
+        {
+            const dock_entry_t entry = { win, share };
+            const int drop_y = w->rect.y + (i < 0 ? w->rect.lines / 2 : 0);
+            guint to;
+
+            if (i >= 0)
+                g_array_remove_index (right, (guint) i);
+            else
+                g_hash_table_remove (floating_right, win);
+            for (to = 0; to < right->len; to++)
+            {
+                const Widget *peer = CONST_WIDGET (g_array_index (right, dock_entry_t, to).win);
+
+                if (drop_y < peer->rect.y + peer->rect.lines / 2)
+                    break;
+            }
+            g_array_insert_val (right, to, entry);
+            edit_dock_arrange (h);
+        }
+        else if (dock_bottom_index (win) >= 0
+                 && w->rect.y + w->rect.lines / 2 >= a.y + a.lines - lines
+                 && w->rect.y < a.y + a.lines && w->rect.x < a.x + a.cols - cols)
+            edit_dock_arrange (h);
+        else if (edit_dock_side (win) != EDIT_DOCK_NONE)
+        {
+            (void) edit_dock_remove (win);
+            if (i >= 0)
+            {
+                if (floating_right == NULL)
+                    floating_right = g_hash_table_new (g_direct_hash, g_direct_equal);
+                g_hash_table_insert (floating_right, win, GINT_TO_POINTER (share));
+            }
+        }
+        return;
+    }
     if (i >= 0)
     {
         guint k;
 
-        right_pct = CLAMP (w->rect.cols * 100 / MAX (a.cols, 1), 10, 70);
-        right_set = TRUE;
+        if (w->rect.cols != win->drag_rect.cols)
+        {
+            right_pct = CLAMP (w->rect.cols * 100 / MAX (a.cols, 1), 10, 70);
+            right_set = TRUE;
+        }
         // the heights as they are now are the shares
         for (k = 0; k < right->len; k++)
         {
@@ -492,7 +610,8 @@ edit_dock_dragged (WEditWindow *win, gboolean moved)
         bottom_pct = CLAMP (w->rect.lines * 100 / MAX (a.lines, 1), 10, 70);
         bottom_set = TRUE;
     }
-    edit_dock_arrange (h);
+    if (edit_dock_side (win) != EDIT_DOCK_NONE)
+        edit_dock_arrange (h);
 }
 
 /* --------------------------------------------------------------------------------------------- */

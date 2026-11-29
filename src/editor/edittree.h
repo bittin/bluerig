@@ -62,6 +62,14 @@ struct edit_tree_t
     // the marks of a node closed and open, from the skin, as those of the tree of the project
     char *glyph_closed;
     char *glyph_open;
+    gboolean show_unfocused_cursor;
+    void (*selection_changed) (edit_tree_t *tree);
+    // Optional fixed-width column before the tree indentation.
+    int prefix_cols;
+    const char *(*prefix) (edit_tree_t *tree, const mctree_node_t *node, int *color);
+    // Optional title filter, returning -1 when unavailable, 0 when off or 1 when on.
+    int (*title_filter) (edit_tree_t *tree, gboolean toggle);
+    char *title_filter_glyph;
 };
 
 /*** global variables defined in .c file *********************************************************/

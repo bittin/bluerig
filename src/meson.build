@@ -191,6 +191,7 @@ endif
 
 if have_gmodule
   subdir('plugins/viewer')
+  subdir('plugins/diffviewer')
   subdir('plugins/debugger')
   if json_glib.found()
     subdir('plugins/lsp')

@@ -36,6 +36,11 @@ void edit_dock_add (WEditWindow *win, edit_dock_side_t side, int size);
 /* Take a window out of its dock, the others taking its room; FALSE when it was in none */
 gboolean edit_dock_remove (WEditWindow *win);
 edit_dock_side_t edit_dock_side (const WEditWindow *win);
+/* Replace one or two right-dock windows, keeping their combined share. */
+gboolean edit_dock_replace_right (WEditWindow *old, WEditWindow *old_second, WEditWindow *first,
+                                  WEditWindow *second);
+/* Add a window below an existing right-dock window. */
+gboolean edit_dock_insert_right_after (WEditWindow *anchor, WEditWindow *win);
 
 /* The windows of the docks where they go, and those of the files in the rest of the screen:
    after a dock changes, and after the screen is resized */
@@ -51,7 +56,7 @@ gboolean edit_dock_tab_click (WEditWindow *win, int x);
 /* The tabs over the title of a window of the bottom, when there are several */
 void edit_dock_draw_tabs (const WEditWindow *win, int color);
 
-/* A window of a dock has been moved (it leaves the dock) or resized (the dock takes its size) */
+/* Apply a dock move or resize. A window dragged out of its dock becomes floating. */
 void edit_dock_dragged (WEditWindow *win, gboolean moved);
 
 /* The windows of a dock in their order, the tab seen of the bottom, and the sizes of the docks

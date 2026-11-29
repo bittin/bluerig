@@ -41,7 +41,8 @@ enum
 {
     GIT_ACT_STATUS,
     GIT_ACT_LOG,
-    GIT_ACT_COMMIT
+    GIT_ACT_COMMIT,
+    GIT_ACT_CHANGED_FILES
 };
 
 enum
@@ -151,6 +152,8 @@ typedef struct
     // the viewer window of the diff of a message, 0 when none
     gint64 msg_diff_window;
 
+    gboolean service;
+
     // a push, a pull or a fetch in the shell of the terminal, its end to come as a signal
     guint terminal_signal;
     gboolean remote_running;
@@ -203,14 +206,24 @@ struct git_window_t
     git_t *git;
     git_pane_t *pane[GIT_PANE_COUNT];
     gboolean hidden[GIT_PANE_COUNT];  // closed by the user: the others take its room
+    unsigned long project_dock;       // widget id of the Project tree
+    unsigned long replaced_dock;      // tree or debugger hidden while this view uses its slot
     gboolean moving_focus;            // the plugin takes the focus to another of its windows
     gint64 unfocused;                 // when one of its windows lost the focus
     int tab;
     int list;          // the list the cursor is in
     gboolean in_diff;  // the keys scroll the diff
     git_cursor_t cursor[GIT_LIST_COUNT];
-    GPtrArray *diff;  // its lines, tabs made spaces
-    char *diff_of;    // what it is the diff of, so that it is not made again
+    GPtrArray *diff;  // its unified diff, tabs made spaces
+    guint64 comparison;
+    guint comparison_rows;
+    guint comparison_width;
+    char *merge_path;
+    GBytes *merge_index[3];
+    GBytes *merge_worktree;
+    gboolean merge_can_save;
+    gboolean merge_dirty;
+    char *diff_of;  // what it is the diff of, so that it is not made again
     char *diff_title;
     int diff_top;
     int diff_left;
@@ -251,6 +264,10 @@ void git_window_reread (git_window_t *win);
 void git_group_arrange (git_window_t *win);
 void git_group_show (git_window_t *win);
 void git_window_open (git_t *git, void *edit, int tab);
+gboolean git_window_open_root (git_t *git, char *root, int tab, unsigned long project_dock);
+void git_window_return_project (git_window_t *win);
+gboolean git_window_focus_diff (git_window_t *win, int line);
+gboolean git_window_select_path (git_window_t *win, const char *path);
 void git_group_show_later (void *data);
 
 /* git-graph.c */

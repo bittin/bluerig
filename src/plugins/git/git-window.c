@@ -29,7 +29,13 @@
 
 #include <config.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <glib/gstdio.h>
 #include <time.h>
 
 #include "lib/global.h"
@@ -40,7 +46,10 @@
 
 #include "src/editor/edit-impl.h"
 #include "src/editor/editdock.h"  // edit_dock_free_area()
+#include "src/editor/editwidget.h"
 #include "src/editor/editwindow.h"
+
+#include "src/plugins/diffviewer/diffviewer-limits.h"
 
 #include "git-private.h"
 
@@ -65,6 +74,28 @@
 /* The window */
 /* --------------------------------------------------------------------------------------------- */
 
+static gboolean
+git_history_expanded (const git_window_t *win)
+{
+    return win->project_dock != 0 && win->tab == GIT_TAB_LOG && win->git->files != NULL
+        && win->git->commits != NULL;
+}
+
+/* Files occupy the rows immediately after the expanded commit. A negative
+   result identifies a file row. */
+static int
+git_history_commit_index (const git_window_t *win, int row)
+{
+    const int expanded = win->cursor[GIT_LIST_COMMITS].selected;
+    const int files = (int) win->git->files->len;
+
+    if (row <= expanded)
+        return row;
+    return row > expanded + files ? row - files : -1;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static int
 git_list_len (const git_window_t *win, int list)
 {
@@ -82,6 +113,8 @@ git_list_len (const git_window_t *win, int list)
         // its rows: those of the commits, and those between that join lines
         return git->graph_rows != NULL ? (int) git->graph_rows->len : 0;
     case GIT_LIST_FILES:
+        if (git_history_expanded (win))
+            return (int) (git->commits->len + git->files->len);
         // the message of the commit first, then its files
         return git->files != NULL ? (int) git->files->len + 1 : 0;
     default:
@@ -100,7 +133,9 @@ git_list_change (const git_window_t *win, int list)
         : list == GIT_LIST_STAGED                  ? win->git->staged
         : list == GIT_LIST_FILES                   ? win->git->files
                                                    : NULL;
-    const int index = list == GIT_LIST_FILES ? c->selected - 1 : c->selected;
+    const int index = list == GIT_LIST_FILES ? c->selected - 1
+            - (git_history_expanded (win) ? win->cursor[GIT_LIST_COMMITS].selected : 0)
+                                             : c->selected;
 
     if (a == NULL || index < 0 || index >= (int) a->len)
         return NULL;
@@ -157,7 +192,14 @@ git_list_label (const git_window_t *win, int list, int index, GString *s)
         git_change_label (s, g_ptr_array_index (git->staged, index));
         break;
     case GIT_LIST_COMMITS:
-        git_commit_label (s, g_ptr_array_index (git->commits, index));
+        if (win->project_dock != 0)
+        {
+            const git_commit_t *commit = g_ptr_array_index (git->commits, index);
+
+            g_string_append_printf (s, "\xe2\x96\xb8 %.7s %s", commit->sha, commit->subject);
+        }
+        else
+            git_commit_label (s, g_ptr_array_index (git->commits, index));
         break;
     case GIT_LIST_GRAPH:
     {
@@ -168,7 +210,28 @@ git_list_label (const git_window_t *win, int list, int index, GString *s)
     }
     break;
     case GIT_LIST_FILES:
-        if (index == 0)
+        if (git_history_expanded (win))
+        {
+            int row = git_history_commit_index (win, index);
+
+            if (row >= 0)
+            {
+                const git_commit_t *commit = g_ptr_array_index (git->commits, row);
+
+                g_string_append_printf (s, "%s %.7s %s",
+                                        commit == git->commit ? "\xe2\x96\xbc" : "\xe2\x96\xb8",
+                                        commit->sha, commit->subject);
+            }
+            else
+            {
+                g_string_append (s, "  ");
+                git_change_label (
+                    s,
+                    g_ptr_array_index (git->files,
+                                       index - win->cursor[GIT_LIST_COMMITS].selected - 1));
+            }
+        }
+        else if (index == 0)
             g_string_append_printf (s, _ ("Commit %.7s: %s"), git->commit->sha,
                                     git->commit->subject);
         else
@@ -216,10 +279,56 @@ git_pane_rows (const git_window_t *win, int role)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* The rows of the diff */
+/* The editor permits dragging a window partly outside its working area. */
+static WRect
+git_diff_visible_area (const Widget *w)
+{
+    WRect screen, area = w->rect;
+
+    edit_window_area (DIALOG (w->owner), &screen);
+    area.y = MAX (area.y, screen.y);
+    area.x = MAX (area.x, screen.x);
+    area.lines = MIN (w->rect.y + w->rect.lines, screen.y + screen.lines) - area.y;
+    area.cols = MIN (w->rect.x + w->rect.cols, screen.x + screen.cols) - area.x;
+    return area;
+}
+
+static gboolean
+git_diff_split (const git_window_t *win)
+{
+    const git_pane_t *pane = win->pane[GIT_PANE_DIFF];
+    WRect area;
+
+    if (win->comparison == 0 || pane == NULL || CONST_WIDGET (pane)->owner == NULL)
+        return FALSE;
+    area = git_diff_visible_area (CONST_WIDGET (pane));
+    return area.cols >= 22 && area.lines >= 4;
+}
+
+static int
+git_diff_count (const git_window_t *win)
+{
+    if (git_diff_split (win))
+        return (int) win->comparison_rows;
+    return win->diff != NULL ? (int) win->diff->len : 0;
+}
+
+static int
+git_diff_columns (const git_window_t *win)
+{
+    return git_diff_split (win) ? (int) win->comparison_width : win->diff_width;
+}
+
+/* The title of each side uses the first row in a split comparison. */
 static int
 git_body_lines (const git_window_t *win)
 {
+    if (git_diff_split (win))
+    {
+        WRect area = git_diff_visible_area (CONST_WIDGET (win->pane[GIT_PANE_DIFF]));
+
+        return area.lines - (win->merge_path != NULL ? 3 : 2);
+    }
     return git_pane_rows (win, GIT_PANE_DIFF);
 }
 
@@ -364,8 +473,38 @@ git_draw_title (Widget *w, int y, int x, int cols, const char *text, gboolean ac
 
 /* --------------------------------------------------------------------------------------------- */
 
+static gboolean
+git_draw_comparison (const git_window_t *win, const Widget *w)
+{
+    const git_t *git = win->git;
+
+    if (git_diff_split (win))
+    {
+        const WRect area = git_diff_visible_area (w);
+        GVariantDict args;
+        GVariant *drawn;
+
+        g_variant_dict_init (&args, NULL);
+        g_variant_dict_insert (&args, "id", "t", win->comparison);
+        g_variant_dict_insert (&args, "focused", "b", widget_get_state (w, WST_FOCUSED));
+        g_variant_dict_insert (&args, "area", "(iiiiii)", area.y, area.x, area.cols, area.lines,
+                               win->diff_top, win->diff_left);
+        drawn = git->host->service_call (git->host, "diffviewer", "draw",
+                                         g_variant_dict_end (&args), NULL);
+        if (drawn != NULL)
+        {
+            g_variant_unref (drawn);
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void
-git_draw_diff (git_window_t *win, Widget *w, int y, int x, int cols, int rows)
+git_draw_diff (const git_window_t *win, Widget *w, int y, int x, int cols, int rows)
 {
     const git_t *git = win->git;
     int row;
@@ -421,6 +560,17 @@ git_pane_title (Widget *w, int *x, const char *text, int color)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static gboolean
+git_pane_has_editor_toggle (const git_pane_t *pane)
+{
+    const git_window_t *win = pane->group;
+
+    return pane->role == GIT_PANE_DIFF && win != NULL && win->git != NULL && win->project_dock != 0
+        && pane->window.fullscreen == 0 && git_list_change (win, git_list_of_tab (win)) != NULL;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void
 git_pane_draw (git_pane_t *pane)
 {
@@ -432,6 +582,17 @@ git_pane_draw (git_pane_t *pane)
     const int cols = MAX (1, w->rect.cols - 2);
     const int rows = MAX (1, w->rect.lines - 2);
     int row, x = 2;
+
+    if (win != NULL && win->git != NULL && pane->role == GIT_PANE_DIFF
+        && git_draw_comparison (win, w))
+    {
+        if (ew->fullscreen == 0)
+            edit_window_draw_resize_handle (ew);
+        if (git_pane_has_editor_toggle (pane))
+            edit_window_draw_git_toggle (ew, frame);
+        edit_window_draw_icons (ew, frame);
+        return;
+    }
 
     edit_window_draw_frame (ew, frame, focused);
     for (row = 1; row <= rows; row++)
@@ -454,32 +615,39 @@ git_pane_draw (git_pane_t *pane)
         const int list = win->tab == GIT_TAB_STATUS ? GIT_LIST_UNSTAGED : git_list_of_tab (win);
         char *branch, *caption;
 
-        // the tabs in the title, the branch at its right
-        git_pane_title (w, &x, GIT_TAB_STATUS_TITLE,
-                        win->tab == GIT_TAB_STATUS ? EDITOR_MARKED_COLOR : frame);
-        git_pane_title (w, &x, " ", frame);
-        git_pane_title (w, &x, GIT_TAB_LOG_TITLE,
-                        win->tab == GIT_TAB_LOG ? EDITOR_MARKED_COLOR : frame);
-        git_pane_title (w, &x, " ", frame);
-        git_pane_title (w, &x, GIT_TAB_GRAPH_TITLE,
-                        win->tab == GIT_TAB_GRAPH ? EDITOR_MARKED_COLOR : frame);
+        if (win->project_dock != 0 && win->tab == GIT_TAB_LOG)
+            git_pane_title (w, &x, _ ("[Git history]"), frame);
+        else
         {
-            char *label = git_branch_label (git);
+            // the tabs in the title, the branch at its right
+            git_pane_title (w, &x, GIT_TAB_STATUS_TITLE,
+                            win->tab == GIT_TAB_STATUS ? EDITOR_MARKED_COLOR : frame);
+            git_pane_title (w, &x, " ", frame);
+            git_pane_title (w, &x, GIT_TAB_LOG_TITLE,
+                            win->tab == GIT_TAB_LOG ? EDITOR_MARKED_COLOR : frame);
+            git_pane_title (w, &x, " ", frame);
+            git_pane_title (w, &x, GIT_TAB_GRAPH_TITLE,
+                            win->tab == GIT_TAB_GRAPH ? EDITOR_MARKED_COLOR : frame);
+            {
+                char *label = git_branch_label (git);
 
-            branch = g_strdup_printf (" %s ", label);
-            g_free (label);
-        }
-        {
-            const int bw = str_term_width1 (branch);
-            int bx = w->rect.cols - 8 - bw;
+                branch = g_strdup_printf (" %s ", label);
+                g_free (label);
+            }
+            {
+                const int bw = str_term_width1 (branch);
+                int bx = w->rect.cols - 8 - bw;
 
-            if (bx > x)
-                git_pane_title (w, &bx, branch, EDITOR_BOLD_COLOR);
+                if (bx > x)
+                    git_pane_title (w, &bx, branch, EDITOR_BOLD_COLOR);
+            }
+            g_free (branch);
         }
-        g_free (branch);
 
         if (win->tab == GIT_TAB_STATUS)
             caption = g_strdup_printf (_ ("Changes not staged (%u)"), git->unstaged->len);
+        else if (win->project_dock != 0 && win->tab == GIT_TAB_LOG)
+            caption = g_strdup (_ ("Changes  [History]"));
         else if (git->files != NULL)
             caption = g_strdup_printf (_ ("Files of %.7s (%u)"), git->commit->sha, git->files->len);
         else
@@ -530,7 +698,15 @@ git_pane_draw (git_pane_t *pane)
         char *title =
             g_strdup_printf ("[%s]", win->diff_title != NULL ? win->diff_title : _ ("Diff"));
 
-        git_pane_title (w, &x, title, frame);
+        if (git_pane_has_editor_toggle (pane))
+        {
+            tty_setcolor (frame);
+            widget_gotoyx (w, 0, x);
+            tty_print_string (
+                str_term_trim (title, MAX (0, EDIT_WINDOW_GIT_TOGGLE_COL (w->rect.cols) - x)));
+        }
+        else
+            git_pane_title (w, &x, title, frame);
         g_free (title);
         git_draw_diff (win, w, 1, 1, cols, rows);
     }
@@ -542,9 +718,12 @@ git_pane_draw (git_pane_t *pane)
     {
         if (pane->role == GIT_PANE_DIFF)
         {
-            edit_window_set_scroll (ew, TRUE, win->diff != NULL ? (long) win->diff->len : 0, rows,
+            edit_window_set_scroll (ew, TRUE, git_diff_count (win), git_body_lines (win),
                                     win->diff_top);
-            edit_window_set_scroll (ew, FALSE, win->diff_width, cols, win->diff_left);
+            edit_window_set_scroll (
+                ew, FALSE, git_diff_columns (win),
+                git_diff_split (win) ? (cols - 1) / 2 - (win->project_dock == 0 ? 7 : 0) : cols,
+                win->diff_left);
         }
         else
         {
@@ -557,6 +736,8 @@ git_pane_draw (git_pane_t *pane)
         }
         edit_window_draw_bars (ew, frame);
     }
+    if (git_pane_has_editor_toggle (pane))
+        edit_window_draw_git_toggle (ew, frame);
     edit_window_draw_icons (ew, frame);
 }
 
@@ -579,6 +760,101 @@ git_group_sync_focus (git_window_t *win)
     win->moving_focus = TRUE;
     widget_select (WIDGET (target));
     win->moving_focus = FALSE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean git_comparison_conflict (git_t *git, const char *path, GBytes *sides[3]);
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The regular file @file read whole into @text, its length in @len, when it has no more than
+   DIFFVIEWER_MAX_BYTES, also while it is read; FALSE and @text NULL else */
+static gboolean
+git_read_limited (const char *file, char **text, gsize *len)
+{
+    int fd = g_open (file, O_RDONLY | O_NONBLOCK | O_NOFOLLOW, 0);
+    struct stat st;
+
+    *text = NULL;
+    *len = 0;
+    if (fd < 0)
+        return FALSE;
+    if (fstat (fd, &st) == 0 && S_ISREG (st.st_mode) && st.st_size >= 0
+        && st.st_size <= DIFFVIEWER_MAX_BYTES)
+    {
+        // one byte more than fstat said: a file that grew meanwhile is seen
+        const gsize capacity = (gsize) st.st_size + 1;
+        ssize_t count;
+
+        *text = g_malloc (capacity);
+        do
+        {
+            count = read (fd, *text + *len, capacity - *len);
+            if (count > 0)
+                *len += (gsize) count;
+        }
+        while ((count > 0 && *len < capacity) || (count < 0 && errno == EINTR));
+        if (count < 0 || *len == capacity)
+        {
+            g_clear_pointer (text, g_free);
+            *len = 0;
+        }
+    }
+    close (fd);
+    return *text != NULL;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+git_merge_worktree (const char *path, GBytes **bytes)
+{
+    GStatBuf st;
+    char *text;
+    gsize len;
+
+    char *parent = g_path_get_dirname (path);
+    char *resolved = realpath (parent, NULL);
+    const gboolean direct = g_strcmp0 (parent, resolved) == 0;
+
+    g_free (parent);
+    free (resolved);
+    *bytes = NULL;
+    if (!direct)
+        return FALSE;
+    if (g_lstat (path, &st) != 0)
+        return errno == ENOENT;
+    // a file larger than a diff shows is not read: the merge is then not saved
+    if (!S_ISREG (st.st_mode) || !git_read_limited (path, &text, &len))
+        return FALSE;
+    *bytes = g_bytes_new_take (text, len);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_comparison_clear (git_window_t *win)
+{
+    if (win->comparison != 0 && win->git != NULL)
+    {
+        git_t *git = win->git;
+        GVariant *reply =
+            git->host->service_call (git->host, "diffviewer", "close",
+                                     g_variant_new_parsed ("{'id': <%t>}", win->comparison), NULL);
+
+        g_clear_pointer (&reply, g_variant_unref);
+    }
+    win->comparison = 0;
+    win->comparison_rows = 0;
+    win->comparison_width = 0;
+    g_clear_pointer (&win->merge_path, g_free);
+    g_clear_pointer (&win->merge_worktree, g_bytes_unref);
+    for (guint i = 0; i < G_N_ELEMENTS (win->merge_index); i++)
+        g_clear_pointer (&win->merge_index[i], g_bytes_unref);
+    win->merge_can_save = FALSE;
+    win->merge_dirty = FALSE;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -644,6 +920,16 @@ git_window_buttonbar (git_window_t *win)
     for (i = 1; i <= 10; i++)
         buttonbar_clear_label (bb, i, NULL);
     buttonbar_set_label_command (bb, 1, _ ("Help"), KEY_F (1), w);
+    if (win->in_diff && win->merge_path != NULL)
+    {
+        buttonbar_set_label_command (bb, 2, _ ("Save"), KEY_F (2), w);
+        buttonbar_set_label_command (bb, 5, _ ("+Left"), KEY_F (5), w);
+        buttonbar_set_label_command (bb, 6, _ ("+Right"), KEY_F (6), w);
+        buttonbar_set_label_command (bb, 7, _ ("Search"), KEY_F (7), w);
+        buttonbar_set_label_command (bb, 10, _ ("Close"), KEY_F (10), w);
+        widget_draw (WIDGET (bb));
+        return;
+    }
     if (win->tab == GIT_TAB_STATUS)
     {
         buttonbar_set_label_command (bb, 2, _ ("Commit"), KEY_F (2), w);
@@ -662,9 +948,27 @@ git_window_buttonbar (git_window_t *win)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static gboolean
+git_merge_discard_draft (git_window_t *win)
+{
+    if (!win->merge_dirty)
+        return TRUE;
+    if (query_dialog (_ ("Discard merge draft"), _ ("Discard the unsaved merge choices?"), D_NORMAL,
+                      2, _ ("&Keep editing"), _ ("&Discard"))
+        != 1)
+        return FALSE;
+    win->merge_dirty = FALSE;
+    g_clear_pointer (&win->diff_of, g_free);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void
 git_window_tab (git_window_t *win, int tab)
 {
+    if (!git_merge_discard_draft (win))
+        return;
     if (tab != win->tab && win->git->files != NULL)
         git_close_commit (win->git);
     win->tab = tab;
@@ -683,6 +987,112 @@ git_window_tab (git_window_t *win, int tab)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+static WEditWindow *
+git_docked_window (const git_window_t *win, unsigned long id)
+{
+    Widget *w = id != 0 ? widget_find_by_id (WIDGET (win->git->host->host_data), id) : NULL;
+
+    return w != NULL && edit_window_is_window (w) ? EDIT_WINDOW (w) : NULL;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static WEditWindow *
+git_debugger_window (const git_window_t *win)
+{
+    WDialog *dialog = DIALOG (win->git->host->host_data);
+    guint i;
+
+    for (i = 0;; i++)
+    {
+        void *data;
+        const mc_ep_window_kind_t *kind = edit_window_kind_at (dialog, i, &data);
+
+        if (kind == NULL)
+            return NULL;
+        if (g_strcmp0 (kind->name, "debugger.panel") == 0 && kind->window != NULL)
+            return kind->window (data);
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_project_dock_release (git_window_t *win)
+{
+    WEditWindow *list = EDIT_WINDOW (win->pane[GIT_PANE_LIST]);
+    WEditWindow *staged = EDIT_WINDOW (win->pane[GIT_PANE_STAGED]);
+    WEditWindow *previous = git_docked_window (win, win->replaced_dock);
+    WEditWindow *second =
+        staged != NULL && edit_dock_side (staged) == EDIT_DOCK_RIGHT ? staged : NULL;
+
+    win->replaced_dock = 0;
+    if (list == NULL || edit_dock_side (list) != EDIT_DOCK_RIGHT)
+    {
+        list = second;
+        second = NULL;
+    }
+    if (list == NULL)
+    {
+        WEditWindow *project = git_docked_window (win, win->project_dock);
+
+        if (previous != NULL && edit_dock_side (previous) == EDIT_DOCK_NONE)
+        {
+            if (project == previous || project == NULL
+                || !edit_dock_insert_right_after (project, previous))
+                edit_dock_add (previous, EDIT_DOCK_RIGHT, 0);
+        }
+        return;
+    }
+    if (previous != NULL && edit_dock_side (previous) == EDIT_DOCK_NONE
+        && edit_dock_replace_right (list, second, previous, NULL))
+        return;
+    if (second != NULL)
+        (void) edit_dock_remove (second);
+    (void) edit_dock_remove (list);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+git_project_dock_arrange (git_window_t *win)
+{
+    WEditWindow *project = git_docked_window (win, win->project_dock);
+    WEditWindow *list = EDIT_WINDOW (win->pane[GIT_PANE_LIST]);
+    WEditWindow *target = win->tab == GIT_TAB_STATUS ? git_debugger_window (win) : project;
+    unsigned long id = target != NULL ? WIDGET (target)->id : 0;
+
+    if (list == NULL || project == NULL)
+        return FALSE;
+    if (win->replaced_dock == id && edit_dock_side (list) == EDIT_DOCK_RIGHT)
+        return TRUE;
+
+    git_project_dock_release (win);
+    if (target != NULL && edit_dock_side (target) == EDIT_DOCK_RIGHT
+        && edit_dock_replace_right (target, NULL, list, NULL))
+    {
+        win->replaced_dock = id;
+        widget_hide (WIDGET (target));
+        if (win->tab == GIT_TAB_STATUS && WIDGET (list)->rect.y < WIDGET (project)->rect.y)
+        {
+            GPtrArray *order = edit_dock_windows (EDIT_DOCK_RIGHT);
+            guint project_index;
+
+            g_ptr_array_remove (order, list);
+            if (g_ptr_array_find (order, project, &project_index))
+            {
+                g_ptr_array_insert (order, (gint) project_index + 1, list);
+                edit_dock_order (EDIT_DOCK_RIGHT, order);
+                edit_dock_arrange (DIALOG (WIDGET (project)->owner));
+            }
+            g_ptr_array_unref (order);
+        }
+        return TRUE;
+    }
+    return edit_dock_insert_right_after (project, list);
+}
+
+/* --------------------------------------------------------------------------------------------- */
 /* The three windows closed together */
 static void
 git_group_close (git_window_t *win)
@@ -691,10 +1101,14 @@ git_group_close (git_window_t *win)
     WDialog *dialog = NULL;
     int i;
 
+    if (!git_merge_discard_draft (win))
+        return;
     // the message at the top left goes with them, that of a commit kept for the next one; the
     // user keeping one that would be lost keeps the window Git too
     if (win->git != NULL && win->git->msg_window != NULL && !git_message_set_aside (win->git))
         return;
+    if (win->git != NULL && win->project_dock != 0)
+        git_project_dock_release (win);
     if (win->git != NULL && win->git->standalone)
         git_quit (win->git);
     // the last one destroyed frees the group
@@ -707,6 +1121,14 @@ git_group_close (git_window_t *win)
         }
     if (dialog != NULL)
         widget_draw (WIDGET (dialog));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+void
+git_window_return_project (git_window_t *win)
+{
+    if (win->project_dock != 0)
+        git_group_close (win);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -736,13 +1158,16 @@ git_stage (git_window_t *win, gboolean all)
     git_t *git = win->git;
     const git_change_t *c = git_list_change (win, win->list);
 
+    gboolean ok;
+
+    if (!all && c == NULL)
+        return;
     if (win->list == GIT_LIST_UNSTAGED)
     {
         const char *one[] = { "add", "-A", "--", c != NULL ? c->path : NULL, NULL };
         const char *every[] = { "add", "-A", NULL };
 
-        if (all || c != NULL)
-            (void) git_do_args (git, _ ("Stage"), all ? every : one);
+        ok = git_do_args (git, _ ("Stage"), all ? every : one);
     }
     else if (git->branch.sha == NULL)
     {
@@ -752,8 +1177,7 @@ git_stage (git_window_t *win, gboolean all)
         };
         const char *every[] = { "rm", "--cached", "-r", "-q", ".", NULL };
 
-        if (all || c != NULL)
-            (void) git_do_args (git, _ ("Unstage"), all ? every : one);
+        ok = git_do_args (git, _ ("Unstage"), all ? every : one);
     }
     else
     {
@@ -763,10 +1187,10 @@ git_stage (git_window_t *win, gboolean all)
         };
         const char *every[] = { "reset", "-q", NULL };
 
-        if (all || c != NULL)
-            (void) git_do_args (git, _ ("Unstage"), all ? every : one);
+        ok = git_do_args (git, _ ("Unstage"), all ? every : one);
     }
-    git_window_reload_after_change (win);
+    if (ok)
+        git_window_reload_after_change (win);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -872,6 +1296,245 @@ git_list_more (git_window_t *win, int list)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static void
+git_comparison_find (git_window_t *win, gboolean prompt)
+{
+    git_t *git = win->git;
+    GVariant *reply =
+        git->host->service_call (git->host, "diffviewer", "find",
+                                 g_variant_new_parsed ("{'id': <%t>, 'top': <%i>, 'prompt': <%b>}",
+                                                       win->comparison, win->diff_top, prompt),
+                                 NULL);
+
+    if (reply != NULL)
+    {
+        win->diff_top = g_variant_get_int32 (reply);
+        g_variant_unref (reply);
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_diff_change (git_window_t *win, gboolean forward)
+{
+    if (win->merge_path != NULL)
+        return;
+    if (git_diff_split (win))
+    {
+        git_t *git = win->git;
+        GVariant *reply = git->host->service_call (
+            git->host, "diffviewer", "change",
+            g_variant_new_parsed ("{'id': <%t>, 'top': <%i>, 'forward': <%b>}", win->comparison,
+                                  win->diff_top, forward),
+            NULL);
+
+        if (reply != NULL)
+        {
+            const int next = g_variant_get_int32 (reply);
+
+            if (next >= 0)
+                win->diff_top = next;
+            g_variant_unref (reply);
+        }
+    }
+    else if (win->diff != NULL)
+    {
+        const int step = forward ? 1 : -1;
+
+        for (int row = win->diff_top + step; row >= 0 && (guint) row < win->diff->len; row += step)
+            if (g_str_has_prefix (g_ptr_array_index (win->diff, row), "@@ "))
+            {
+                win->diff_top = row;
+                break;
+            }
+    }
+    git_group_draw (win);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+git_merge_unchanged (git_window_t *win, const char *full_path)
+{
+    git_t *git = win->git;
+    GBytes *current = NULL;
+    GBytes *sides[3] = { NULL, NULL, NULL };
+    gboolean ok;
+    GList *item;
+    guint i;
+
+    if (!win->merge_can_save || !git_comparison_conflict (git, win->merge_path, sides))
+        return FALSE;
+    ok = TRUE;
+    for (i = 0; i < G_N_ELEMENTS (sides); i++)
+    {
+        ok = ok && g_bytes_equal (sides[i], win->merge_index[i]);
+        g_bytes_unref (sides[i]);
+    }
+    if (!ok || !git_merge_worktree (full_path, &current))
+        return FALSE;
+    ok = current == win->merge_worktree
+        || (current != NULL && win->merge_worktree != NULL
+            && g_bytes_equal (current, win->merge_worktree));
+    g_clear_pointer (&current, g_bytes_unref);
+
+    for (item = GROUP (git->host->host_data)->widgets; ok && item != NULL; item = item->next)
+        if (edit_widget_is_editor (item->data))
+        {
+            const WEditWindow *window = EDIT_WINDOW (item->data);
+
+            if (window->klass->is_modified != NULL && window->klass->is_modified (window))
+            {
+                char *path = git->host->get_current_file (git->host, item->data);
+
+                ok = g_strcmp0 (path, full_path) != 0;
+                g_free (path);
+            }
+        }
+    return ok;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_merge_save (git_window_t *win)
+{
+    git_t *git = win->git;
+    GVariant *payload;
+    GVariant *reply =
+        git->host->service_call (git->host, "diffviewer", "result",
+                                 g_variant_new_parsed ("{'id': <%t>}", win->comparison), NULL);
+    guint conflicts;
+    char *path;
+
+    if (reply == NULL)
+        return;
+    g_variant_get (reply, "(@ayu)", &payload, &conflicts);
+    g_variant_unref (reply);
+    path = g_build_filename (git->root, win->merge_path, (char *) NULL);
+    if (conflicts != 0)
+        git->host->message (git->host, D_NORMAL, _ ("Save merge"),
+                            _ ("Resolve the remaining conflicts before saving."));
+    else if (!git_merge_unchanged (win, path))
+        git->host->message (
+            git->host, D_ERROR, _ ("Save merge"),
+            _ ("The index or working file changed, or the editor has unsaved edits."));
+    else
+    {
+        GError *error = NULL;
+        gsize len;
+        const char *text = g_variant_get_fixed_array (payload, &len, sizeof (guint8));
+
+        if (g_file_set_contents (path, text != NULL ? text : "", (gssize) len, &error))
+        {
+            GVariant *saved = git->host->service_call (
+                git->host, "diffviewer", "saved",
+                g_variant_new_parsed ("{'id': <%t>}", win->comparison), NULL);
+
+            g_clear_pointer (&saved, g_variant_unref);
+            g_clear_pointer (&win->merge_worktree, g_bytes_unref);
+            win->merge_worktree = g_bytes_new (text, len);
+            win->merge_dirty = FALSE;
+            win->in_diff = FALSE;
+            git_read_status (git);
+            git_group_draw (win);
+            git_window_buttonbar (win);
+        }
+        else
+        {
+            git->host->message (git->host, D_ERROR, _ ("Save merge"), error->message);
+            g_error_free (error);
+        }
+    }
+    g_free (path);
+    g_variant_unref (payload);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+git_merge_key (git_window_t *win, int key)
+{
+    git_t *git = win->git;
+    GVariant *reply;
+
+    if (!win->in_diff || win->merge_path == NULL)
+        return FALSE;
+    switch (key)
+    {
+    case KEY_F (2):
+        git_merge_save (win);
+        return TRUE;
+    case KEY_F (5):
+    case KEY_F (6):
+    case KEY_F (15):
+    case KEY_F (16):
+        reply = git->host->service_call (
+            git->host, "diffviewer", "choose",
+            g_variant_new_parsed ("{'id': <%t>, 'row': <%i>, 'right': <%b>, 'add': <%b>}",
+                                  win->comparison, win->diff_top,
+                                  key == KEY_F (6) || key == KEY_F (16),
+                                  key == KEY_F (5) || key == KEY_F (6)),
+            NULL);
+        if (reply != NULL)
+        {
+            g_variant_get (reply, "(ub)", &win->comparison_rows, &win->merge_dirty);
+            g_variant_unref (reply);
+        }
+        break;
+    case ']':
+    case '[':
+        reply = git->host->service_call (
+            git->host, "diffviewer", "conflict",
+            g_variant_new_parsed ("{'id': <%t>, 'row': <%i>, 'forward': <%b>}", win->comparison,
+                                  win->diff_top, key == ']'),
+            NULL);
+        if (reply != NULL)
+        {
+            win->diff_top = g_variant_get_int32 (reply);
+            g_variant_unref (reply);
+        }
+        break;
+    case KEY_F (7):
+        git_comparison_find (win, TRUE);
+        break;
+    default:
+        return FALSE;
+    }
+    git_group_draw (win);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_project_select_file (git_window_t *win)
+{
+    git_t *git = win->git;
+    const git_change_t *change;
+    GVariant *reply;
+    char *file;
+
+    if (win->project_dock == 0 || win->tab != GIT_TAB_STATUS || win->in_diff
+        || git->host->service_call == NULL)
+        return;
+    change = git_list_change (win, win->list);
+    if (change == NULL)
+        return;
+
+    file = g_build_filename (git->root, change->path, (char *) NULL);
+    reply = git->host->service_call (git->host, "project", "select-git-file",
+                                     g_variant_new_parsed ("{'file': <%@ay>, 'project-dock': <%t>}",
+                                                           g_variant_new_bytestring (file),
+                                                           (guint64) win->project_dock),
+                                     NULL);
+    g_clear_pointer (&reply, g_variant_unref);
+    g_free (file);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static gboolean
 git_window_key (git_window_t *win, int key)
 {
@@ -880,6 +1543,53 @@ git_window_key (git_window_t *win, int key)
     git_cursor_t *c = &win->cursor[list];
     int last = git_list_len (win, list) - 1;
     const int body = git_body_lines (win);
+
+    if (git_merge_key (win, key))
+        return TRUE;
+    if (win->project_dock != 0 && win->in_diff)
+    {
+        if (key == ESC_CHAR)
+            return TRUE;
+        if (win->merge_path == NULL)
+            switch (key)
+            {
+            case '\n':
+            case KEY_ENTER:
+            case 'n':
+            case ' ':
+            case 'p':
+            case KEY_BACKSPACE:
+                git_diff_change (win, key != 'p' && key != KEY_BACKSPACE);
+                return TRUE;
+            case KEY_F (7):
+            case KEY_F (17):
+                if (git_diff_split (win))
+                {
+                    git_comparison_find (win, key == KEY_F (7));
+                    git_group_draw (win);
+                    return TRUE;
+                }
+                break;
+            default:
+                break;
+            }
+        else if (key == '\n' || key == KEY_ENTER)
+            return TRUE;
+    }
+    if (win->merge_dirty
+        && (key == ESC_CHAR || key == '\t' || key == XCTRL ('r')
+            || (win->in_diff
+                && (key == '\n' || key == KEY_ENTER || (key == KEY_LEFT && win->diff_left == 0)))
+            || (!win->in_diff && key != KEY_RIGHT))
+        && !git_merge_discard_draft (win))
+        return TRUE;
+    if (win->in_diff && (key == ESC_CHAR || key == '\n' || key == KEY_ENTER))
+    {
+        win->in_diff = FALSE;
+        git_diff_update (win);
+        git_group_draw (win);
+        return TRUE;
+    }
 
     switch (key)
     {
@@ -943,9 +1653,7 @@ git_window_key (git_window_t *win, int key)
     }
         return TRUE;
     case ESC_CHAR:
-        if (win->in_diff)
-            win->in_diff = FALSE;
-        else if (list == GIT_LIST_FILES)
+        if (list == GIT_LIST_FILES)
             git_close_commit (git);
         else
         {
@@ -961,23 +1669,43 @@ git_window_key (git_window_t *win, int key)
 
     if (win->in_diff)
     {
-        const int total = win->diff != NULL ? (int) win->diff->len : 0;
+        const int total = git_diff_count (win);
         const int bottom = MAX (0, total - body);
 
         switch (key)
         {
+        case XCTRL ('s'):
+            if (git_diff_split (win) && win->merge_path == NULL)
+            {
+                const int top = win->diff_top, left = win->diff_left;
+                const gboolean enabled =
+                    mc_config_get_bool (mc_global.main_config, "DiffView", "syntax", TRUE);
+
+                mc_config_set_bool (mc_global.main_config, "DiffView", "syntax", !enabled);
+                g_clear_pointer (&win->diff_of, g_free);
+                git_diff_update (win);
+                win->diff_top = top;
+                win->diff_left = left;
+            }
+            break;
+        case '/':
+        case 'n':
+            if (!git_diff_split (win))
+                return FALSE;
+            git_comparison_find (win, key == '/');
+            break;
         case KEY_UP:
             win->diff_top = MAX (0, win->diff_top - 1);
             break;
         case KEY_DOWN:
-            win->diff_top = MIN (bottom, win->diff_top + 1);
+            win->diff_top = MIN (MAX (bottom, win->diff_top), win->diff_top + 1);
             break;
         case KEY_PPAGE:
             win->diff_top = MAX (0, win->diff_top - body);
             break;
         case KEY_NPAGE:
         case ' ':
-            win->diff_top = MIN (bottom, win->diff_top + body);
+            win->diff_top = MIN (MAX (bottom, win->diff_top), win->diff_top + body);
             break;
         case KEY_HOME:
             win->diff_top = 0;
@@ -987,16 +1715,12 @@ git_window_key (git_window_t *win, int key)
             win->diff_top = bottom;
             break;
         case KEY_RIGHT:
-            win->diff_left = MIN (win->diff_left + 8, MAX (0, win->diff_width - 1));
+            win->diff_left = MIN (win->diff_left + 8, MAX (0, git_diff_columns (win) - 1));
             break;
         case KEY_LEFT:
             if (win->diff_left == 0)
                 win->in_diff = FALSE;
             win->diff_left = MAX (0, win->diff_left - 8);
-            break;
-        case '\n':
-        case KEY_ENTER:
-            win->in_diff = FALSE;
             break;
         default:
             return FALSE;
@@ -1051,14 +1775,43 @@ git_window_key (git_window_t *win, int key)
     case ' ':
         if (list == GIT_LIST_UNSTAGED || list == GIT_LIST_STAGED)
         {
-            git_stage (win, FALSE);
-            return TRUE;
+            if (key == ' ' || win->project_dock == 0)
+            {
+                git_stage (win, FALSE);
+                return TRUE;
+            }
+            if (git_list_change (win, list) != NULL)
+            {
+                git_project_select_file (win);
+                win->in_diff = TRUE;
+            }
+            break;
         }
         if ((list == GIT_LIST_COMMITS || list == GIT_LIST_GRAPH) && git_list_commit (win) != NULL)
         {
             git_open_commit (git, git_list_commit (win));
-            win->cursor[GIT_LIST_FILES].selected = 0;
-            win->cursor[GIT_LIST_FILES].top = 0;
+            if (git_history_expanded (win))
+                win->cursor[GIT_LIST_FILES] = win->cursor[GIT_LIST_COMMITS];
+            else
+            {
+                win->cursor[GIT_LIST_FILES].selected = 0;
+                win->cursor[GIT_LIST_FILES].top = 0;
+            }
+        }
+        else if (list == GIT_LIST_FILES && git_history_expanded (win)
+                 && git_history_commit_index (win, c->selected) >= 0)
+        {
+            const int index = git_history_commit_index (win, c->selected);
+            git_commit_t *commit = g_ptr_array_index (git->commits, index);
+
+            win->cursor[GIT_LIST_COMMITS].selected = index;
+            if (commit == git->commit)
+                git_close_commit (git);
+            else
+            {
+                git_open_commit (git, commit);
+                c->selected = index;
+            }
         }
         else if (list == GIT_LIST_FILES && key != ' ')
             win->in_diff = TRUE;
@@ -1207,7 +1960,16 @@ git_pane_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *
                                                            : git_list_of_tab (win);
             const git_cursor_t *c = &win->cursor[list];
 
-            widget_gotoyx (w, (pane->role == GIT_PANE_LIST ? 2 : 1) + c->selected - c->top, 1);
+            if (win->tab == GIT_TAB_STATUS && git_list_len (win, list) == 0)
+                widget_gotoyx (w, pane->role == GIT_PANE_STAGED ? 0 : 1, 2);
+            else
+                widget_gotoyx (w, (pane->role == GIT_PANE_LIST ? 2 : 1) + c->selected - c->top, 1);
+        }
+        else if (win != NULL && git_diff_split (win))
+        {
+            const WRect area = git_diff_visible_area (w);
+
+            tty_gotoyx (area.y + (win->merge_path != NULL ? 2 : 1), area.x + 1);
         }
         else
             widget_gotoyx (w, 1, 1);
@@ -1228,6 +1990,7 @@ git_pane_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *
                     win->git->win = NULL;
                 if (win->diff != NULL)
                     g_ptr_array_free (win->diff, TRUE);
+                git_comparison_clear (win);
                 g_free (win->diff_of);
                 g_free (win->diff_title);
                 g_free (win);
@@ -1262,7 +2025,22 @@ git_pane_mouse (Widget *w, mouse_msg_t msg, mouse_event_t *event)
     switch (msg)
     {
     case MSG_MOUSE_DOWN:
+        if (win->merge_dirty && pane->role != GIT_PANE_DIFF && index >= 0
+            && index != win->cursor[list].selected && !git_merge_discard_draft (win))
+            break;
         widget_select (w);
+        if (win->project_dock != 0 && win->tab == GIT_TAB_STATUS && index >= 0)
+        {
+            // Clicking a status row switches the keyboard context back from the diff.
+            win->in_diff = FALSE;
+            win->list = list;
+        }
+        if (pane->role == GIT_PANE_LIST && win->project_dock != 0 && win->tab == GIT_TAB_LOG
+            && event->y == 1 && event->x <= str_term_width1 (_ ("Changes")))
+        {
+            git_window_tab (win, GIT_TAB_STATUS);
+            break;
+        }
         if (pane->role == GIT_PANE_LIST && event->y == 1 && win->refs_cols != 0
             && event->x >= win->refs_x && event->x < win->refs_x + win->refs_cols)
         {
@@ -1277,19 +2055,23 @@ git_pane_mouse (Widget *w, mouse_msg_t msg, mouse_event_t *event)
         git_group_draw (win);
         break;
     case MSG_MOUSE_CLICK:
-        if (event->count == GPM_DOUBLE && index >= 0 && index == win->cursor[list].selected)
+        if (event->count == GPM_DOUBLE && index >= 0 && index < git_list_len (win, list)
+            && index == win->cursor[list].selected)
             (void) git_window_key (win, '\n');
         break;
     case MSG_MOUSE_SCROLL_UP:
     case MSG_MOUSE_SCROLL_DOWN:
     {
+        if (pane->role != GIT_PANE_DIFF && !git_merge_discard_draft (win))
+            break;
         const int step = msg == MSG_MOUSE_SCROLL_UP ? -3 : 3;
 
         if (pane->role == GIT_PANE_DIFF)
         {
-            const int total = win->diff != NULL ? (int) win->diff->len : 0;
+            const int total = git_diff_count (win);
 
-            win->diff_top = CLAMP (win->diff_top + step, 0, MAX (0, total - git_body_lines (win)));
+            win->diff_top =
+                CLAMP (win->diff_top + step, 0, MAX (win->diff_top, total - git_body_lines (win)));
         }
         else
         {
@@ -1330,31 +2112,125 @@ git_pane_title_of (const WEditWindow *ew)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* Translate between the saved file's line numbers and the aligned comparison rows. */
+static int
+git_diff_file_position (git_window_t *win, gboolean from_editor, int position)
+{
+    git_t *git = win->git;
+    GVariant *reply;
+    int mapped = -1;
+
+    if (win->tab != GIT_TAB_STATUS || win->comparison == 0 || win->merge_path != NULL)
+        return -1;
+    if (win->list == GIT_LIST_STAGED)
+    {
+        const git_change_t *staged = git_list_change (win, GIT_LIST_STAGED);
+
+        // Index line numbers only describe the editor's file when the work tree agrees.
+        for (guint i = 0; staged != NULL && i < git->unstaged->len; i++)
+        {
+            const git_change_t *unstaged = g_ptr_array_index (git->unstaged, i);
+
+            if (strcmp (staged->path, unstaged->path) == 0)
+                return -1;
+        }
+    }
+    reply =
+        git->host->service_call (git->host, "diffviewer", "position",
+                                 g_variant_new_parsed ("{'id': <%t>, %s: <%i>}", win->comparison,
+                                                       from_editor ? "line" : "row", position),
+                                 NULL);
+    if (reply != NULL)
+    {
+        mapped = g_variant_get_int32 (reply);
+        g_variant_unref (reply);
+    }
+    return mapped;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_show_worktree_file (void *data)
+{
+    git_t *git = data;
+    git_window_t *win = git->win;
+    const git_change_t *change;
+    char *file;
+
+    if (win == NULL)
+        return;
+    change = git_list_change (win, git_list_of_tab (win));
+    if (change == NULL)
+        return;
+    file = g_build_filename (git->root, change->path, (char *) NULL);
+    if (g_file_test (file, G_FILE_TEST_IS_REGULAR))
+    {
+        const int line = git_diff_file_position (win, FALSE, win->diff_top);
+
+        if (git->host->open_file (git->host, file) && line > 0)
+        {
+            WEdit *edit = git->host->window_current (git->host);
+
+            if (edit != NULL && edit_widget_is_editor (CONST_WIDGET (edit))
+                && git->host->get_cursor_line (git->host, edit) != line)
+            {
+                // Freeze an open selection before moving the cursor to the diff's line.
+                if (edit->mark2 == -1)
+                    edit_mark_cmd (edit, FALSE);
+                (void) git->host->show_location (git->host, file, line);
+            }
+        }
+    }
+    else
+        git->host->message (git->host, D_NORMAL, _ ("Git"), _ ("The file is not there."));
+    g_free (file);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* A click on the title: the tabs of the window of the list */
 static gboolean
-git_pane_title_click (WEditWindow *ew, int x)
+git_pane_title_click (WEditWindow *ew, int x, gboolean activate)
 {
     git_pane_t *pane = (git_pane_t *) ew;
     git_window_t *win = pane->group;
+    int tab;
     const int status_end = 2 + str_term_width1 (GIT_TAB_STATUS_TITLE);
     const int log_start = status_end + 1;
     const int log_end = log_start + str_term_width1 (GIT_TAB_LOG_TITLE);
     const int graph_start = log_end + 1;
     const int graph_end = graph_start + str_term_width1 (GIT_TAB_GRAPH_TITLE);
 
-    if (win == NULL || win->git == NULL || pane->role != GIT_PANE_LIST)
+    if (git_pane_has_editor_toggle (pane))
+    {
+        const int col = EDIT_WINDOW_GIT_TOGGLE_COL (WIDGET (ew)->rect.cols);
+
+        if (x >= col && x < col + 3)
+        {
+            if (activate)
+                win->git->host->call_later (win->git->host, git_show_worktree_file, win->git);
+            return TRUE;
+        }
+    }
+    if (win == NULL || win->git == NULL || pane->role != GIT_PANE_LIST
+        || (win->project_dock != 0 && win->tab == GIT_TAB_LOG))
         return FALSE;
     if (x >= 2 && x < status_end)
-        git_window_tab (win, GIT_TAB_STATUS);
+        tab = GIT_TAB_STATUS;
     else if (x >= log_start && x < log_end)
-        git_window_tab (win, GIT_TAB_LOG);
+        tab = GIT_TAB_LOG;
     else if (x >= graph_start && x < graph_end)
-        git_window_tab (win, GIT_TAB_GRAPH);
+        tab = GIT_TAB_GRAPH;
     else
         return FALSE;
-    // the list has the keys, of the tab chosen
-    win->in_diff = FALSE;
-    git_group_draw (win);
+    if (activate)
+    {
+        git_window_tab (win, tab);
+        // the list has the keys, of the tab chosen
+        win->in_diff = FALSE;
+        git_group_draw (win);
+    }
     return TRUE;
 }
 
@@ -1371,12 +2247,12 @@ git_pane_scrolled (WEditWindow *ew, gboolean vertical, long pos)
         return;
     if (pane->role == GIT_PANE_DIFF)
     {
-        const int total = win->diff != NULL ? (int) win->diff->len : 0;
+        const int total = git_diff_count (win);
 
         if (vertical)
             win->diff_top = (int) CLAMP (pos, 0, MAX (0, total - git_body_lines (win)));
         else
-            win->diff_left = (int) CLAMP (pos, 0, MAX (0, win->diff_width - 1));
+            win->diff_left = (int) CLAMP (pos, 0, MAX (0, git_diff_columns (win) - 1));
     }
     else
     {
@@ -1416,6 +2292,7 @@ static const edit_window_class_t git_diff_pane_class = {
     .vbar = TRUE,
     .hbar_x = 1,
     .scrolled = git_pane_scrolled,
+    .title_click = git_pane_title_click,
 };
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1542,6 +2419,219 @@ git_group_draw (git_window_t *win)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* Retrieve exactly one object. The index is the empty revision in :path. */
+static GBytes *
+git_comparison_blob (git_t *git, const char *revision, const char *path)
+{
+    char *object = g_strconcat (revision, ":", path, (char *) NULL);
+    const char *args[] = { "cat-file", "blob", object, NULL };
+    git_output_t out;
+    GBytes *bytes = NULL;
+
+    if (git_run_limited (git->root, args, DIFFVIEWER_MAX_BYTES, &out) && out.status == 0
+        && !out.truncated)
+        bytes = g_bytes_new (out.out->str, out.out->len);
+    git_output_clear (&out);
+    g_free (object);
+    return bytes;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static GBytes *
+git_comparison_disk (git_t *git, const char *path)
+{
+    char *file = g_build_filename (git->root, path, (char *) NULL);
+    char *text = NULL;
+    gsize len = 0;
+
+    if (g_file_test (file, G_FILE_TEST_IS_SYMLINK))
+    {
+        text = g_file_read_link (file, NULL);
+        if (text != NULL)
+            len = strlen (text);
+    }
+    else
+    {
+        (void) git_read_limited (file, &text, &len);
+    }
+    g_free (file);
+    return text != NULL ? g_bytes_new_take (text, len) : NULL;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The unmerged index can omit any one of stages 1, 2 and 3 for add/delete conflicts. */
+static gboolean
+git_comparison_conflict (git_t *git, const char *path, GBytes *sides[3])
+{
+    const char *args[] = {
+        "--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", path, NULL
+    };
+    const char *revisions[] = { ":1", ":2", ":3" };
+    git_output_t out;
+    gboolean ok;
+    const char *entry, *end;
+    guint i;
+
+    ok = git_run (git->root, args, NULL, &out) && out.status == 0 && out.out->len != 0;
+    if (ok)
+    {
+        gboolean present[3] = { FALSE, FALSE, FALSE };
+
+        end = out.out->str + out.out->len;
+        for (entry = out.out->str; ok && entry < end; entry += strlen (entry) + 1)
+        {
+            const char *tab = strchr (entry, '\t');
+
+            if (tab == NULL || tab == entry || tab[-1] < '1' || tab[-1] > '3'
+                || strncmp (entry, "160000 ", 7) == 0)
+                ok = FALSE;
+            else
+                present[tab[-1] - '1'] = TRUE;
+        }
+        for (i = 0; ok && i < G_N_ELEMENTS (present); i++)
+        {
+            sides[i] = present[i] ? git_comparison_blob (git, revisions[i], path)
+                                  : g_bytes_new_static ("", 0);
+            ok = sides[i] != NULL;
+        }
+    }
+    git_output_clear (&out);
+    if (!ok)
+        for (i = 0; i < G_N_ELEMENTS (revisions); i++)
+            g_clear_pointer (&sides[i], g_bytes_unref);
+    return ok;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_comparison_update (git_window_t *win, int list, const git_change_t *change)
+{
+    git_t *git = win->git;
+    const char *left_path = change->orig != NULL ? change->orig : change->path;
+    const char *left_revision = "";
+    const char *right_revision = "";
+    const char *left_title = _ ("Index");
+    const char *right_title = _ ("Working tree");
+    gboolean empty_left = change->code == 'A' || change->code == '?';
+    const gboolean empty_right = change->code == 'D';
+    char *commit_titles[2] = { NULL, NULL };
+    GBytes *left, *right, *base = NULL;
+    const gboolean conflict = change->code == 'U';
+    GVariant *available, *reply;
+    GVariantDict args;
+
+    if (git->host->service_call == NULL)
+        return;
+    available = git->host->service_call (git->host, "diffviewer", "available", NULL, NULL);
+    if (available == NULL)
+        return;
+    g_variant_unref (available);
+
+    if (list == GIT_LIST_STAGED)
+    {
+        left_revision = "HEAD";
+        left_title = "HEAD";
+        right_title = _ ("Index");
+        empty_left |= git->branch.sha == NULL;
+    }
+    else if (list == GIT_LIST_FILES)
+    {
+        const git_commit_t *commit = git->commit;
+
+        if (commit->parents > 0)
+        {
+            left_revision = commit->parent_shas[0];
+            left_title = commit_titles[0] = g_strndup (left_revision, 8);
+        }
+        else
+        {
+            left_title = _ ("Empty");
+            empty_left = TRUE;
+        }
+        right_revision = commit->sha;
+        right_title = commit_titles[1] = g_strndup (right_revision, 8);
+    }
+
+    if (conflict)
+    {
+        GBytes *sides[3] = { NULL, NULL, NULL };
+
+        if (!git_comparison_conflict (git, change->path, sides))
+            return;
+        base = sides[0];
+        left = sides[1];
+        right = sides[2];
+        left_title = _ ("Local");
+        right_title = _ ("Incoming");
+    }
+    else
+    {
+        left = empty_left ? g_bytes_new_static ("", 0)
+                          : git_comparison_blob (git, left_revision, left_path);
+        right = empty_right             ? g_bytes_new_static ("", 0)
+            : list == GIT_LIST_UNSTAGED ? git_comparison_disk (git, change->path)
+                                        : git_comparison_blob (git, right_revision, change->path);
+    }
+    if (left != NULL && right != NULL)
+    {
+        g_variant_dict_init (&args, NULL);
+        g_variant_dict_insert_value (&args, "left",
+                                     g_variant_new_from_bytes (G_VARIANT_TYPE ("ay"), left, TRUE));
+        g_variant_dict_insert_value (&args, "right",
+                                     g_variant_new_from_bytes (G_VARIANT_TYPE ("ay"), right, TRUE));
+        g_variant_dict_insert_value (&args, "left-name", g_variant_new_bytestring (left_path));
+        g_variant_dict_insert_value (&args, "right-name", g_variant_new_bytestring (change->path));
+        {
+            char *old_name = g_utf8_make_valid (left_path, -1);
+            char *new_name = g_utf8_make_valid (change->path, -1);
+            char *old_label = g_strdup_printf ("%s (%s)", old_name, left_title);
+            char *new_label = g_strdup_printf ("%s (%s)", new_name, right_title);
+
+            g_variant_dict_insert (&args, "left-title", "s", old_label);
+            g_variant_dict_insert (&args, "right-title", "s", new_label);
+            if (base != NULL)
+            {
+                g_variant_dict_insert (&args, "result-title", "s", new_name);
+                g_variant_dict_insert_value (
+                    &args, "base", g_variant_new_from_bytes (G_VARIANT_TYPE ("ay"), base, TRUE));
+            }
+            g_free (old_name);
+            g_free (new_name);
+            g_free (old_label);
+            g_free (new_label);
+        }
+        reply = git->host->service_call (git->host, "diffviewer", "compare",
+                                         g_variant_dict_end (&args), NULL);
+        if (reply != NULL)
+        {
+            g_variant_get (reply, "(tuui)", &win->comparison, &win->comparison_rows,
+                           &win->comparison_width, &win->diff_top);
+            if (base != NULL)
+            {
+                char *path = g_build_filename (git->root, change->path, (char *) NULL);
+
+                win->merge_path = g_strdup (change->path);
+                win->merge_index[0] = g_bytes_ref (base);
+                win->merge_index[1] = g_bytes_ref (left);
+                win->merge_index[2] = g_bytes_ref (right);
+                win->merge_can_save = git_merge_worktree (path, &win->merge_worktree);
+                g_free (path);
+            }
+            g_variant_unref (reply);
+        }
+    }
+    g_clear_pointer (&left, g_bytes_unref);
+    g_clear_pointer (&right, g_bytes_unref);
+    g_clear_pointer (&base, g_bytes_unref);
+    g_free (commit_titles[0]);
+    g_free (commit_titles[1]);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* The diff of what the cursor is on, made when that has changed */
 void
 git_diff_update (git_window_t *win)
@@ -1550,11 +2640,14 @@ git_diff_update (git_window_t *win)
     const int list = git_list_of_tab (win);
     const git_change_t *c = NULL;
     const git_commit_t *commit = NULL;
-    GPtrArray *args = g_ptr_array_new ();
+    GPtrArray *args;
     char *of = NULL, *range = NULL;
     char *text;
     gsize len = 0;
 
+    if (win->merge_dirty)
+        return;
+    args = g_ptr_array_new ();
     if (list == GIT_LIST_COMMITS || list == GIT_LIST_GRAPH)
     {
         commit = git_list_commit (win);
@@ -1568,13 +2661,21 @@ git_diff_update (git_window_t *win)
             g_ptr_array_add (args, commit->sha);
         }
     }
-    else if (list == GIT_LIST_FILES && win->cursor[list].selected == 0)
+    else if (list == GIT_LIST_FILES && git_list_change (win, list) == NULL)
     {
-        commit = git->commit;
-        of = g_strconcat ("c:", commit->sha, (char *) NULL);
+        const int row = git_history_expanded (win)
+            ? git_history_commit_index (win, win->cursor[list].selected)
+            : -1;
+
+        commit = row >= 0 && (guint) row < git->commits->len ? g_ptr_array_index (git->commits, row)
+                                                             : git->commit;
+        // its message, its files and under them the diff of all of them
+        of = g_strconcat ("p:", commit->sha, (char *) NULL);
         g_ptr_array_add (args, (gpointer) "show");
         g_ptr_array_add (args, (gpointer) "--stat");
         g_ptr_array_add (args, (gpointer) "--summary");
+        g_ptr_array_add (args, (gpointer) "--patch");
+        g_ptr_array_add (args, (gpointer) "-M");
         g_ptr_array_add (args, (gpointer) "--format=fuller");
         g_ptr_array_add (args, commit->sha);
     }
@@ -1582,7 +2683,8 @@ git_diff_update (git_window_t *win)
     {
         c = git_list_change (win, list);
         if (c != NULL)
-            of = g_strdup_printf ("%d:%c:%s:%s", list, c->code, c->path,
+            of = g_strdup_printf ("%d:%s:%c:%s:%s", list,
+                                  list == GIT_LIST_FILES ? git->commit->sha : "", c->code, c->path,
                                   c->orig != NULL ? c->orig : "");
         if (c == NULL)
             g_ptr_array_set_size (args, 0);
@@ -1630,8 +2732,29 @@ git_diff_update (git_window_t *win)
 
     if (of == NULL || g_strcmp0 (of, win->diff_of) != 0)
     {
+        git_comparison_clear (win);
+        win->diff_top = 0;
+        win->diff_left = 0;
+        if (c != NULL)
+            git_comparison_update (win, list, c);
         if (of != NULL)
-            text = git_capture_args (git->root, (const char *const *) args->pdata, &len);
+        {
+            git_output_t out;
+
+            (void) git_run_limited (git->root, (const char *const *) args->pdata,
+                                    DIFFVIEWER_MAX_BYTES, &out);
+            if (out.truncated)
+            {
+                const char *last_newline = strrchr (out.out->str, '\n');
+
+                g_string_truncate (
+                    out.out, last_newline != NULL ? (gsize) (last_newline - out.out->str + 1) : 0);
+                g_string_append (out.out, _ ("... (the rest is not shown)"));
+            }
+            len = out.out->len;
+            text = g_string_free (g_steal_pointer (&out.out), FALSE);
+            git_output_clear (&out);
+        }
         else
             text = g_strdup ("");
         if (of != NULL && len == 0 && c != NULL)
@@ -1653,8 +2776,6 @@ git_diff_update (git_window_t *win)
         g_free (win->diff_of);
         win->diff_of = of;
         of = NULL;
-        win->diff_top = 0;
-        win->diff_left = 0;
     }
     g_free (of);
     g_free (range);
@@ -1670,6 +2791,8 @@ git_window_reload (git_window_t *win)
     git_t *git = win->git;
     int i;
 
+    if (win->merge_dirty)
+        return;
     git_read_status (git);
     if (win->tab == GIT_TAB_LOG)
         git_read_log (git);
@@ -1696,6 +2819,13 @@ git_pane_close (WEditWindow *ew)
     if (win == NULL)
     {
         edit_window_destroy (ew);
+        return TRUE;
+    }
+    if (pane->role == GIT_PANE_DIFF && !git_merge_discard_draft (win))
+        return TRUE;
+    if (win->project_dock != 0 && pane->role == GIT_PANE_LIST)
+    {
+        git_group_close (win);
         return TRUE;
     }
     win->hidden[pane->role] = TRUE;
@@ -1752,13 +2882,43 @@ git_group_arrange (git_window_t *win)
     const WRect *a = &area;
     const gboolean reword = git->msg_window != NULL && git->msg_mode == GIT_MSG_REWORD;
     const gboolean list = win->pane[GIT_PANE_LIST] != NULL && !win->hidden[GIT_PANE_LIST];
-    const gboolean staged =
-        win->pane[GIT_PANE_STAGED] != NULL && !win->hidden[GIT_PANE_STAGED] && !reword;
+    const gboolean staged = win->pane[GIT_PANE_STAGED] != NULL && !win->hidden[GIT_PANE_STAGED]
+        && !reword && (win->project_dock == 0 || win->tab == GIT_TAB_STATUS);
     const gboolean diff = win->pane[GIT_PANE_DIFF] != NULL && !win->hidden[GIT_PANE_DIFF];
     const gboolean column = git->msg_window != NULL || list || staged;
     int left, y, rest;
     WRect r;
     int i;
+
+    if (win->project_dock != 0 && git_project_dock_arrange (win))
+    {
+        WEditWindow *list_pane = EDIT_WINDOW (win->pane[GIT_PANE_LIST]);
+        WEditWindow *staged_pane = EDIT_WINDOW (win->pane[GIT_PANE_STAGED]);
+        const gboolean docked =
+            staged_pane != NULL && edit_dock_side (staged_pane) == EDIT_DOCK_RIGHT;
+
+        if (staged != docked)
+            (void) edit_dock_replace_right (list_pane, docked ? staged_pane : NULL, list_pane,
+                                            staged ? staged_pane : NULL);
+        edit_dock_free_area (DIALOG (git->host->host_data), &area);
+        r = area;
+        if (git->msg_window != NULL)
+        {
+            r.lines = diff ? MAX (3, area.lines / 3) : area.lines;
+            git_place (EDIT_WINDOW (git->msg_window), &r);
+            r.y += r.lines;
+            r.lines = area.lines - r.lines;
+        }
+        if (diff)
+        {
+            WEditWindow *diff_pane = EDIT_WINDOW (win->pane[GIT_PANE_DIFF]);
+
+            git_place (diff_pane, &r);
+            // Follow the same space between the docks as a fullscreen file window.
+            diff_pane->dock_fill = git->msg_window == NULL;
+        }
+        goto visibility;
+    }
 
     // the screen but the docks, which a terminal at the bottom may have come to since
     edit_dock_free_area (DIALOG (git->host->host_data), &area);
@@ -1802,6 +2962,7 @@ git_group_arrange (git_window_t *win)
         git_place (EDIT_WINDOW (win->pane[GIT_PANE_DIFF]), &r);
     }
 
+visibility:
     // on the screen those that have their room, the others off it
     win->moving_focus = TRUE;
     for (i = 0; i < GIT_PANE_COUNT; i++)
@@ -1848,15 +3009,28 @@ git_group_show (git_window_t *win)
 void
 git_window_open (git_t *git, void *edit, int tab)
 {
+    (void) git_window_open_root (git, git_root_of (git, edit), tab, 0);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Open the Git windows for @root, taking ownership of the path. */
+gboolean
+git_window_open_root (git_t *git, char *root, int tab, unsigned long project_dock)
+{
     git_window_t *win;
-    char *root = git_root_of (git, edit);
     WRect area, r;
 
+    if (git->win != NULL && !git_merge_discard_draft (git->win))
+    {
+        g_free (root);
+        return FALSE;
+    }
     if (root == NULL)
     {
         git->host->message (git->host, D_NORMAL, _ ("Git"),
                             _ ("The file is not in a git work tree."));
-        return;
+        return FALSE;
     }
     if (g_strcmp0 (root, git->root) != 0)
     {
@@ -1866,7 +3040,7 @@ git_window_open (git_t *git, void *edit, int tab)
             && !git_message_set_aside (git))
         {
             g_free (root);
-            return;
+            return FALSE;
         }
         git_forget_log (git);
         g_free (git->root);
@@ -1882,10 +3056,19 @@ git_window_open (git_t *git, void *edit, int tab)
 
     if (git->win != NULL)
     {
+        if (project_dock != 0 && git->win->project_dock != project_dock)
+        {
+            if (git->win->project_dock != 0)
+                git_project_dock_release (git->win);
+            git->win->hidden[GIT_PANE_LIST] = FALSE;
+            git->win->project_dock = project_dock;
+        }
         git_group_show (git->win);
         git_window_tab (git->win, tab);
-        git_message_draft (git);
-        return;
+        git_group_sync_focus (git->win);
+        if (git->win->project_dock == 0)
+            git_message_draft (git);
+        return TRUE;
     }
 
     // where the windows of the files are: the screen but the docks
@@ -1895,6 +3078,7 @@ git_window_open (git_t *git, void *edit, int tab)
     win->tab = tab;
     win->list = GIT_LIST_UNSTAGED;
     git->win = win;
+    win->project_dock = project_dock;
     git_read_status (git);
     if (tab == GIT_TAB_LOG)
         git_read_log (git);
@@ -1912,7 +3096,69 @@ git_window_open (git_t *git, void *edit, int tab)
     git_group_arrange (win);
     git_diff_update (win);
     git_group_draw (win);
-    git_message_draft (git);
+    if (win->project_dock == 0)
+        git_message_draft (git);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+git_window_focus_diff (git_window_t *win, int line)
+{
+    git_pane_t *pane = win->pane[GIT_PANE_DIFF];
+
+    if (pane == NULL)
+        return FALSE;
+    if (!git_pane_shown (win, GIT_PANE_DIFF))
+    {
+        win->hidden[GIT_PANE_DIFF] = FALSE;
+        git_group_arrange (win);
+    }
+    if (line > 0)
+    {
+        const int row = git_diff_file_position (win, TRUE, line);
+
+        if (row >= 0)
+            win->diff_top = row;
+    }
+    win->in_diff = TRUE;
+    win->moving_focus = TRUE;
+    win->git->host->window_show (win->git->host, pane);
+    win->moving_focus = FALSE;
+    git_group_draw (win);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Select a repository-relative path, preferring the work tree when both sides changed. */
+gboolean
+git_window_select_path (git_window_t *win, const char *path)
+{
+    const GPtrArray *changes[] = { win->git->unstaged, win->git->staged };
+    const int lists[] = { GIT_LIST_UNSTAGED, GIT_LIST_STAGED };
+    guint side, i;
+
+    if (win->tab != GIT_TAB_STATUS || win->merge_dirty)
+        return FALSE;
+
+    for (side = 0; side < G_N_ELEMENTS (changes); side++)
+        for (i = 0; i < changes[side]->len; i++)
+        {
+            const git_change_t *change = g_ptr_array_index (changes[side], i);
+
+            if (strcmp (change->path, path) == 0)
+            {
+                win->list = lists[side];
+                win->cursor[win->list].selected = (int) i;
+                git_cursor_show (win, win->list);
+                git_diff_update (win);
+                git_group_draw (win);
+                return TRUE;
+            }
+        }
+    return FALSE;
 }
 
 /* --------------------------------------------------------------------------------------------- */

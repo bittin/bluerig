@@ -11,6 +11,7 @@
 *.tar.xz
 
 # editor artifacts
+/.bluerig/project.ini
 /tags
 /TAGS
 
