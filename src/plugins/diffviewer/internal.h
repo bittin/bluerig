@@ -169,6 +169,14 @@ typedef struct WDiff
     gboolean new_frame;
     gboolean focused;
     gboolean embedded;  // drawn in a window of another plugin: no status lines, as two files
+    // the text marked on one side, by the window that shows it: from a row and a column to
+    // another, the columns those the drawing gives the characters before any scrolling
+    gboolean marked;
+    int mark_side;
+    int mark_from;
+    int mark_from_col;
+    int mark_to;
+    int mark_to_col;
     int skip_rows;
     int skip_cols;
     gboolean display_symbols;

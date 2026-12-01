@@ -171,7 +171,7 @@ diffviewer_call (void *data, const char *method, GVariant *args, GError **error)
     if (strcmp (method, "draw") == 0)
     {
         WRect area;
-        int top, offset;
+        int top, offset, side;
         gboolean focused = FALSE;
 
         if (!g_variant_lookup (args, "area", "(iiiiii)", &area.y, &area.x, &area.cols, &area.lines,
@@ -180,8 +180,72 @@ diffviewer_call (void *data, const char *method, GVariant *args, GError **error)
             || area.cols > COLS - area.x || area.lines > LINES - area.y)
             return NULL;
         (void) g_variant_lookup (args, "focused", "b", &focused);
+        // the side of two files the keys are on, in the double frame
+        if (g_variant_lookup (args, "active", "i", &side) && cmp->view->nfiles == 2
+            && (side == DIFF_LEFT || side == DIFF_RIGHT))
+            cmp->view->active = side;
         dview_embedded_draw (cmp->view, &area, top, offset, focused);
         return g_variant_new_boolean (TRUE);
+    }
+    if (strcmp (method, "mark") == 0)
+    {
+        int side, from = 0, to = 0, from_col = 0, to_col = G_MAXINT;
+
+        // the columns: whole lines when there are none
+        if (!g_variant_lookup (args, "side", "i", &side)
+            || (side >= 0
+                && (!g_variant_lookup (args, "from", "i", &from)
+                    || !g_variant_lookup (args, "to", "i", &to))))
+            return NULL;
+        (void) g_variant_lookup (args, "from_col", "i", &from_col);
+        (void) g_variant_lookup (args, "to_col", "i", &to_col);
+        if (!dview_embedded_mark (cmp->view, side, from, from_col, to, to_col))
+            return NULL;
+        return g_variant_new_boolean (TRUE);
+    }
+    if (strcmp (method, "width") == 0)
+    {
+        int side, row;
+
+        if (!g_variant_lookup (args, "side", "i", &side)
+            || !g_variant_lookup (args, "row", "i", &row))
+            return NULL;
+        return g_variant_new_int32 (dview_embedded_width (cmp->view, side, row));
+    }
+    if (strcmp (method, "cells") == 0)
+    {
+        int side, row, from, to;
+
+        if (!g_variant_lookup (args, "side", "i", &side)
+            || !g_variant_lookup (args, "row", "i", &row)
+            || !g_variant_lookup (args, "from", "i", &from)
+            || !g_variant_lookup (args, "to", "i", &to))
+            return NULL;
+        return g_variant_new_int32 (dview_embedded_cells (cmp->view, side, row, from, to));
+    }
+    if (strcmp (method, "column-at") == 0)
+    {
+        int side, row, from, cell;
+
+        if (!g_variant_lookup (args, "side", "i", &side)
+            || !g_variant_lookup (args, "row", "i", &row)
+            || !g_variant_lookup (args, "from", "i", &from)
+            || !g_variant_lookup (args, "cell", "i", &cell))
+            return NULL;
+        return g_variant_new_int32 (dview_embedded_column_at (cmp->view, side, row, from, cell));
+    }
+    if (strcmp (method, "gutter") == 0)
+        return g_variant_new_int32 (dview_embedded_gutter (cmp->view));
+    if (strcmp (method, "marked") == 0)
+    {
+        char *text = dview_embedded_marked_text (cmp->view);
+        GVariant *reply;
+
+        if (text == NULL)
+            return NULL;
+        reply = g_variant_new_bytestring (text);
+        g_free (text);
+        return reply;
     }
     if (strcmp (method, "choose") == 0)
     {

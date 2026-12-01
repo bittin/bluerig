@@ -246,6 +246,15 @@ char **git_filter_words (const char *filter);
 /* How long ago @time was at @now, "3 days ago" */
 char *git_age (gint64 now, gint64 time);
 
+/* The ranges of a hunk header, "@@ -a,b +c,d @@": the first line and the count of the old lines
+   in @old_line and @old_count, of the new ones in @new_line and @new_count; a count left out is
+   1.  FALSE when @text is no such header */
+gboolean git_parse_hunk (const char *text, int *old_line, int *old_count, int *new_line,
+                         int *new_count);
+/* Where line @line of the old file is in the new one, by the hunks of their diff @diff; a line
+   changed in a hunk, the first new line of it, or the line it was after when the hunk deleted it */
+int git_hunks_map_line (const char *diff, int line);
+
 /*** inline functions ****************************************************************************/
 
 #endif /* MC__GIT_CORE_H */

@@ -39,6 +39,7 @@
 #include <time.h>
 
 #include "lib/global.h"
+#include "lib/event.h"
 #include "lib/skin.h"
 #include "lib/strutil.h"
 #include "lib/tty/key.h"
@@ -472,6 +473,39 @@ git_draw_title (Widget *w, int y, int x, int cols, const char *text, gboolean ac
 }
 
 /* --------------------------------------------------------------------------------------------- */
+/* The scrollbars of a split diff, which draws the frames of its sides over that of the window:
+   down the right frame, and along the bottom of the side with the cursor */
+
+static void
+git_diff_draw_bars (const git_window_t *win, WEditWindow *ew, int frame)
+{
+    const WRect area = git_diff_visible_area (CONST_WIDGET (ew));
+    const int half = area.cols / 2;
+    const int x = win->diff_side == 0 ? area.x : area.x + half;
+    const int width = win->diff_side == 0 ? half : area.cols - half;
+    WScrollBar *bars[] = { ew->vbar, ew->hbar };
+    WRect rects[] = {
+        { area.y + 1, area.x + area.cols - 1, MAX (1, area.lines - 2), 1 },
+        { area.y + area.lines - 1, x + 1, 1, MAX (1, width - 2) },
+    };
+    size_t i;
+
+    edit_window_set_scroll (ew, TRUE, git_diff_count (win), git_body_lines (win), win->diff_top);
+    edit_window_set_scroll (ew, FALSE, git_diff_columns (win), width - 2, win->diff_left);
+    for (i = 0; i < G_N_ELEMENTS (bars); i++)
+        if (bars[i] != NULL)
+        {
+            widget_set_size_rect (WIDGET (bars[i]), &rects[i]);
+            widget_set_visibility (WIDGET (bars[i]), i == 0 || width - 2 >= 4);
+            if (widget_get_state (WIDGET (bars[i]), WST_VISIBLE))
+            {
+                scrollbar_set_color (bars[i], frame);
+                send_message (WIDGET (bars[i]), NULL, MSG_DRAW, 0, NULL);
+            }
+        }
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 static gboolean
 git_draw_comparison (const git_window_t *win, const Widget *w)
@@ -487,6 +521,7 @@ git_draw_comparison (const git_window_t *win, const Widget *w)
         g_variant_dict_init (&args, NULL);
         g_variant_dict_insert (&args, "id", "t", win->comparison);
         g_variant_dict_insert (&args, "focused", "b", widget_get_state (w, WST_FOCUSED));
+        g_variant_dict_insert (&args, "active", "i", win->diff_side);
         g_variant_dict_insert (&args, "area", "(iiiiii)", area.y, area.x, area.cols, area.lines,
                                win->diff_top, win->diff_left);
         drawn = git->host->service_call (git->host, "diffviewer", "draw",
@@ -625,7 +660,10 @@ git_pane_draw (git_pane_t *pane)
         && git_draw_comparison (win, w))
     {
         if (ew->fullscreen == 0)
+        {
+            git_diff_draw_bars (win, ew, frame);
             edit_window_draw_resize_handle (ew);
+        }
         if (git_pane_has_editor_toggle (pane))
             edit_window_draw_git_toggle (ew, frame);
         edit_window_draw_icons (ew, frame);
@@ -887,6 +925,8 @@ git_comparison_clear (git_window_t *win)
     }
     win->comparison = 0;
     win->diff_change = -1;
+    win->diff_marked = FALSE;
+    win->mark_pressed = FALSE;
     win->comparison_rows = 0;
     win->comparison_width = 0;
     g_clear_pointer (&win->merge_path, g_free);
@@ -1363,20 +1403,257 @@ git_comparison_find (git_window_t *win, gboolean prompt)
     {
         win->diff_top = g_variant_get_int32 (reply);
         win->diff_change = -1;
+        win->diff_cursor = win->diff_top;
+        win->diff_col = win->diff_want_col = 0;
         g_variant_unref (reply);
     }
 }
 
 /* --------------------------------------------------------------------------------------------- */
-/* The row the cursor of a diff stands on: the change gone to while the text has not moved,
-   else the top row */
+/* Whether the diff has a cursor of its own that goes over its text: two files, no merge */
+
+static gboolean
+git_diff_free_cursor (const git_window_t *win)
+{
+    return git_diff_split (win) && win->merge_path == NULL;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The row the cursor of a diff stands on: that of a split diff; else the change gone to while the
+   text has not moved, else the top row */
 
 static int
 git_diff_row (const git_window_t *win)
 {
+    if (git_diff_free_cursor (win))
+        return win->diff_cursor;
+    if (win->diff_marked)
+        return win->mark_to;
     if (win->diff_change >= 0 && win->diff_top == MAX (0, win->diff_change - GIT_DIFF_CONTEXT))
         return win->diff_change;
     return win->diff_top;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The columns of the row @row on the side of the cursor; 0 when that side has no line there */
+
+static int
+git_diff_width (const git_window_t *win, int row)
+{
+    git_t *git = win->git;
+    GVariant *reply =
+        git->host->service_call (git->host, "diffviewer", "width",
+                                 g_variant_new_parsed ("{'id': <%t>, 'side': <%i>, 'row': <%i>}",
+                                                       win->comparison, win->diff_side, row),
+                                 NULL);
+    int width = 0;
+
+    if (reply != NULL)
+    {
+        width = MAX (g_variant_get_int32 (reply), 0);
+        g_variant_unref (reply);
+    }
+    return width;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* An int the diffviewer gives for the comparison, @fallback when it gives none */
+
+static int
+git_diff_ask_int (const git_window_t *win, const char *method, GVariant *args, int fallback)
+{
+    git_t *git = win->git;
+    GVariant *reply = git->host->service_call (git->host, "diffviewer", method, args, NULL);
+    int value = fallback;
+
+    if (reply != NULL)
+    {
+        value = g_variant_get_int32 (reply);
+        g_variant_unref (reply);
+    }
+    return value;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cells before the text of a side: the numbers of the lines and the symbols as the diffviewer
+   draws them */
+
+static int
+git_diff_gutter (const git_window_t *win)
+{
+    return git_diff_ask_int (win, "gutter", g_variant_new_parsed ("{'id': <%t>}", win->comparison),
+                             DIFFVIEWER_NUMBERS + 1);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cells of the screen the columns [@from, @to) of the row @row of the side @side take: a wide
+   character two */
+
+static int
+git_diff_cells (const git_window_t *win, int side, int row, int from, int to)
+{
+    return git_diff_ask_int (
+        win, "cells",
+        g_variant_new_parsed ("{'id': <%t>, 'side': <%i>, 'row': <%i>, 'from': <%i>, 'to': <%i>}",
+                              win->comparison, side, row, from, to),
+        MAX (0, to - from));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The column of the row @row of the side @side drawn @cell cells after the column @from */
+
+static int
+git_diff_column_at (const git_window_t *win, int side, int row, int from, int cell)
+{
+    return git_diff_ask_int (
+        win, "column-at",
+        g_variant_new_parsed ("{'id': <%t>, 'side': <%i>, 'row': <%i>, 'from': <%i>, 'cell': <%i>}",
+                              win->comparison, side, row, from, cell),
+        from + cell);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cells of text the side of the cursor shows, after the numbers of the lines */
+
+static int
+git_diff_text_cols (const git_window_t *win)
+{
+    const WRect area = git_diff_visible_area (CONST_WIDGET (win->pane[GIT_PANE_DIFF]));
+    const int side = win->diff_side == 0 ? area.cols / 2 : area.cols - area.cols / 2;
+
+    // the frame of the side, two cells
+    return MAX (1, side - 2 - git_diff_gutter (win));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cursor of a split diff at the row @row and the column @col, both kept in the text; the view
+   moves to show it */
+
+static void
+git_diff_cursor_to (git_window_t *win, int row, int col)
+{
+    const int body = MAX (1, git_body_lines (win));
+    const int cols = git_diff_text_cols (win);
+
+    win->diff_cursor = CLAMP (row, 0, MAX (0, (int) win->comparison_rows - 1));
+    win->diff_col = CLAMP (col, 0, git_diff_width (win, win->diff_cursor));
+    if (win->diff_cursor < win->diff_top)
+        win->diff_top = win->diff_cursor;
+    else if (win->diff_cursor >= win->diff_top + body)
+        win->diff_top = win->diff_cursor - body + 1;
+    if (win->diff_col < win->diff_left)
+    // the cell of the cursor in the view: a wide character takes two
+        win->diff_left = win->diff_col;
+    else if (git_diff_cells (win, win->diff_side, win->diff_cursor, win->diff_left,
+                             win->diff_col + 1)
+             > cols)
+    {
+        win->diff_left = MAX (win->diff_left, win->diff_col - cols + 1);
+        while (win->diff_left < win->diff_col
+               && git_diff_cells (win, win->diff_side, win->diff_cursor, win->diff_left,
+                                  win->diff_col + 1)
+                   > cols)
+            win->diff_left++;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The view moved by the mouse, a scrollbar or a search: the cursor stays in it */
+
+static void
+git_diff_cursor_follow (git_window_t *win)
+{
+    const int body = MAX (1, git_body_lines (win));
+    const int cols = git_diff_text_cols (win);
+    int row = win->diff_cursor, col = win->diff_col;
+
+    if (win->comparison == 0 || win->pane[GIT_PANE_DIFF] == NULL)
+        return;
+    row = CLAMP (row, win->diff_top, win->diff_top + body - 1);
+    row = CLAMP (row, 0, MAX (0, (int) win->comparison_rows - 1));
+    col = CLAMP (col, win->diff_left,
+                 git_diff_column_at (win, win->diff_side, row, win->diff_left, cols - 1));
+    win->diff_cursor = row;
+    win->diff_col = CLAMP (col, 0, git_diff_width (win, win->diff_cursor));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The keys that move the cursor of a split diff, as in the editor; TRUE when @key is one.  Up
+   and Down keep to the column the cursor had, the others set it */
+
+static gboolean
+git_diff_cursor_key (git_window_t *win, int key)
+{
+    const int body = MAX (1, git_body_lines (win));
+    const int last = MAX (0, (int) win->comparison_rows - 1);
+    int row = win->diff_cursor, col = win->diff_want_col;
+    gboolean vertical = TRUE;
+
+    switch (key)
+    {
+    case KEY_UP:
+        row--;
+        break;
+    case KEY_DOWN:
+        row++;
+        break;
+    case KEY_PPAGE:
+        row -= body;
+        win->diff_top = MAX (0, win->diff_top - body);
+        break;
+    case KEY_NPAGE:
+    case ' ':
+        row += body;
+        win->diff_top = MAX (0, MIN (win->diff_top + body, last - body + 1));
+        break;
+    case KEY_M_CTRL | KEY_HOME:
+    case KEY_M_CTRL | KEY_PPAGE:
+        row = 0;
+        col = 0;
+        vertical = FALSE;
+        break;
+    case KEY_M_CTRL | KEY_END:
+    case KEY_M_CTRL | KEY_NPAGE:
+        row = last;
+        col = git_diff_width (win, last);
+        vertical = FALSE;
+        break;
+    case KEY_HOME:
+        col = 0;
+        vertical = FALSE;
+        break;
+    case KEY_END:
+        col = git_diff_width (win, row);
+        vertical = FALSE;
+        break;
+    case KEY_LEFT:
+        // at the start of a line, the end of the one above
+        if (win->diff_col == 0 && row > 0)
+        {
+            row--;
+            col = git_diff_width (win, row);
+        }
+        else
+            col = win->diff_col - 1;
+        vertical = FALSE;
+        break;
+    case KEY_RIGHT:
+        if (win->diff_col >= git_diff_width (win, row) && row < last)
+        {
+            row++;
+            col = 0;
+        }
+        else
+            col = win->diff_col + 1;
+        vertical = FALSE;
+        break;
+    default:
+        return FALSE;
+    }
+    git_diff_cursor_to (win, row, col);
+    if (!vertical)
+        win->diff_want_col = win->diff_col;
+    return TRUE;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1403,8 +1680,10 @@ git_diff_change (git_window_t *win, gboolean forward)
             // the lines above it show, as when the file is opened
             if (next >= 0)
             {
-                win->diff_change = next;
                 win->diff_top = MAX (0, next - GIT_DIFF_CONTEXT);
+                git_diff_cursor_to (win, next, 0);
+                win->diff_want_col = 0;
+                win->diff_change = next;
             }
             g_variant_unref (reply);
         }
@@ -1601,12 +1880,142 @@ git_merge_key (git_window_t *win, int key)
 static void git_show_worktree_file (void *data);
 
 /* --------------------------------------------------------------------------------------------- */
+
+static void
+git_diff_mark_send (git_window_t *win)
+{
+    git_t *git = win->git;
+    GVariant *reply = git->host->service_call (
+        git->host, "diffviewer", "mark",
+        g_variant_new_parsed ("{'id': <%t>, 'side': <%i>, 'from': <%i>, 'from_col': <%i>, "
+                              "'to': <%i>, 'to_col': <%i>}",
+                              win->comparison, win->diff_marked ? win->mark_side : -1,
+                              win->mark_from, win->mark_from_col, win->mark_to, win->mark_to_col),
+        NULL);
+
+    g_clear_pointer (&reply, g_variant_unref);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_diff_unmark (git_window_t *win)
+{
+    win->mark_pressed = FALSE;
+    if (!win->diff_marked)
+        return;
+    win->diff_marked = FALSE;
+    git_diff_mark_send (win);
+    git_group_draw (win);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The mark from where it starts, or from the row @row and the column @col when there is none
+   yet, to the cursor */
+
+static void
+git_diff_mark_to_cursor (git_window_t *win, int row, int col)
+{
+    if (win->comparison_rows == 0)
+        return;
+    if (!win->diff_marked)
+    {
+        win->diff_marked = TRUE;
+        win->mark_from = row;
+        win->mark_from_col = col;
+    }
+    win->mark_side = win->diff_side;
+    win->mark_to = win->diff_cursor;
+    win->mark_to_col = win->diff_col;
+    git_diff_mark_send (win);
+    git_group_draw (win);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_diff_copy (git_window_t *win)
+{
+    git_t *git = win->git;
+    GVariant *reply;
+
+    if (!win->diff_marked)
+        return;
+    reply = git->host->service_call (git->host, "diffviewer", "marked",
+                                     g_variant_new_parsed ("{'id': <%t>}", win->comparison), NULL);
+    if (reply != NULL)
+    {
+        const char *text = g_variant_get_bytestring (reply);
+
+        if (*text != '\0')
+        {
+            mc_event_raise (MCEVENT_GROUP_CORE, "clipboard_text_to_file", (gpointer) text);
+            mc_event_raise (MCEVENT_GROUP_CORE, "clipboard_file_to_ext_clip", NULL);
+        }
+        g_variant_unref (reply);
+    }
+    git_diff_unmark (win);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The keys that mark text of a side of a split diff and copy it, like those of the editor: Shift
+   and a key that moves the cursor, Ctrl-Ins; any other leaves nothing marked */
+
+static gboolean
+git_diff_mark_key (git_window_t *win, int key)
+{
+    const int row = win->diff_cursor, col = win->diff_col;
+
+    if (!git_diff_split (win))
+        return FALSE;
+    switch (key)
+    {
+    case '\t':
+        // from one side to the other, what is marked left as it is
+        win->diff_side = 1 - win->diff_side;
+        win->mark_pressed = FALSE;
+        git_diff_cursor_to (win, win->diff_cursor, win->diff_want_col);
+        git_group_draw (win);
+        return TRUE;
+    case KEY_M_SHIFT | KEY_UP:
+    case KEY_M_SHIFT | KEY_DOWN:
+    case KEY_M_SHIFT | KEY_PPAGE:
+    case KEY_M_SHIFT | KEY_NPAGE:
+    case KEY_M_SHIFT | KEY_LEFT:
+    case KEY_M_SHIFT | KEY_RIGHT:
+    case KEY_M_SHIFT | KEY_HOME:
+    case KEY_M_SHIFT | KEY_END:
+        // on another side the mark starts again
+        if (win->diff_marked && win->mark_side != win->diff_side)
+            win->diff_marked = FALSE;
+        if (!git_diff_cursor_key (win, key & ~KEY_M_SHIFT))
+            return FALSE;
+        git_diff_mark_to_cursor (win, row, col);
+        return TRUE;
+    case KEY_M_CTRL | KEY_IC:
+    case XCTRL ('c'):
+        git_diff_copy (win);
+        return TRUE;
+    case ESC_CHAR:
+        if (!win->diff_marked)
+            return FALSE;
+        git_diff_unmark (win);
+        return TRUE;
+    default:
+        git_diff_unmark (win);
+        return FALSE;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
 /* The keys of a diff of two sides, the same in the window Git and in Project */
 static gboolean
 git_diff_key (git_window_t *win, int key)
 {
     if (!win->in_diff || win->merge_path != NULL)
         return FALSE;
+    if (git_diff_mark_key (win, key))
+        return TRUE;
     switch (key)
     {
     case '\n':
@@ -1626,7 +2035,8 @@ git_diff_key (git_window_t *win, int key)
         }
         return TRUE;
     case KEY_F (4):
-        if (win->project_dock != 0 && win->tab == GIT_TAB_STATUS)
+        // in Project the file, at the line of the diff, a commit's as it is now
+        if (win->project_dock != 0)
             win->git->host->call_later (win->git->host, git_show_worktree_file, win->git);
         else
             git_edit_file (win);
@@ -1831,6 +2241,12 @@ git_window_key (git_window_t *win, int key)
         break;
     }
 
+    // a split diff has a cursor that goes over its text
+    if (win->in_diff && git_diff_free_cursor (win) && git_diff_cursor_key (win, key))
+    {
+        git_group_draw (win);
+        return TRUE;
+    }
     if (win->in_diff)
     {
         const int total = git_diff_count (win);
@@ -2152,7 +2568,14 @@ git_pane_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *
         {
             const WRect area = git_diff_visible_area (w);
 
-            tty_gotoyx (area.y + 1 + git_diff_row (win) - win->diff_top, area.x + 1);
+            const int col = git_diff_free_cursor (win)
+                ? git_diff_cells (win, win->diff_side, win->diff_cursor, win->diff_left,
+                                  win->diff_col)
+                : 0;
+
+            tty_gotoyx (area.y + 1 + git_diff_row (win) - win->diff_top,
+                        area.x + (win->diff_side == 0 ? 0 : area.cols / 2) + 1
+                            + git_diff_gutter (win) + col);
         }
         else
             widget_gotoyx (w, 1, 1);
@@ -2188,6 +2611,73 @@ git_pane_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The mouse on a split diff puts the cursor where it is and marks the text it is drawn over on
+   one side, as in the editor; a double click marks a line.  TRUE when that is all it does */
+
+static gboolean
+git_diff_mouse (git_window_t *win, const Widget *w, mouse_msg_t msg, const mouse_event_t *event)
+{
+    const WRect area = git_diff_visible_area (w);
+    const int y = w->rect.y + event->y, x = w->rect.x + event->x;
+    const int side = x < area.x + area.cols / 2 ? 0 : 1;
+    int row = win->diff_top + y - area.y - 1;
+    int text_x, col;
+
+    if (!git_diff_free_cursor (win))
+        return FALSE;
+    // the text of a side starts after its frame, the numbers of the lines and the symbols
+    text_x = area.x + (side == 0 ? 0 : area.cols / 2) + 1 + git_diff_gutter (win);
+    col = git_diff_column_at (win, side, row, win->diff_left, MAX (0, x - text_x));
+    switch (msg)
+    {
+    case MSG_MOUSE_DOWN:
+        git_diff_unmark (win);
+        win->diff_side = side;
+        win->mark_pressed = y > area.y && y < area.y + area.lines - 1;
+        if (win->mark_pressed)
+        {
+            git_diff_cursor_to (win, row, col);
+            win->diff_want_col = win->diff_col;
+            win->mark_from = win->diff_cursor;
+            win->mark_from_col = win->diff_col;
+        }
+        return FALSE;
+    case MSG_MOUSE_DRAG:
+        if (!win->mark_pressed)
+            return TRUE;
+        // over the frame the text goes by under the mouse
+        if (y <= area.y)
+            row = MAX (0, win->diff_top - 1);
+        else if (y >= area.y + area.lines - 1)
+            row = win->diff_top + git_body_lines (win);
+        if (!win->diff_marked)
+        {
+            win->diff_marked = TRUE;
+            win->mark_side = side;
+        }
+        git_diff_cursor_to (win, row, col);
+        win->diff_want_col = win->diff_col;
+        git_diff_mark_to_cursor (win, win->mark_from, win->mark_from_col);
+        return TRUE;
+    case MSG_MOUSE_UP:
+        win->mark_pressed = FALSE;
+        return TRUE;
+    case MSG_MOUSE_CLICK:
+        if (event->count != GPM_DOUBLE || y <= area.y || y >= area.y + area.lines - 1)
+            return TRUE;
+        git_diff_unmark (win);
+        win->diff_side = side;
+        git_diff_cursor_to (win, row, 0);
+        git_diff_cursor_key (win, KEY_END);
+        git_diff_mark_to_cursor (win, win->diff_cursor, 0);
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void
 git_pane_mouse (Widget *w, mouse_msg_t msg, mouse_event_t *event)
 {
@@ -2196,6 +2686,9 @@ git_pane_mouse (Widget *w, mouse_msg_t msg, mouse_event_t *event)
     int list, index = -1;
 
     if (win == NULL || win->git == NULL)
+        return;
+    if (pane->role == GIT_PANE_DIFF && win->merge_path == NULL && git_diff_split (win)
+        && git_diff_mouse (win, w, msg, event))
         return;
     list = pane->role == GIT_PANE_STAGED ? GIT_LIST_STAGED
         : win->tab == GIT_TAB_STATUS     ? GIT_LIST_UNSTAGED
@@ -2299,6 +2792,26 @@ git_pane_title_of (const WEditWindow *ew)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* Line @line of @path in the commit @sha: the line it is in the work tree, by the hunks of the
+   diff between them; -1 when the diff is cut short or git fails, the line then unknown */
+static int
+git_commit_line_now (git_t *git, const char *sha, const char *path, int line)
+{
+    // --text: a file marked -diff has hunks too, not "Binary files differ"
+    const char *args[] = { "diff", "--no-color", "--no-ext-diff", "--text", "-U0", sha, "--",
+                           path,   NULL };
+    git_output_t out;
+    int now = -1;
+
+    if (git_run_limited (git->root, args, DIFFVIEWER_MAX_BYTES, &out) && out.status == 0
+        && !out.truncated)
+        now = git_hunks_map_line (out.out->str, line);
+    git_output_clear (&out);
+    return now;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Translate between the saved file's line numbers and the aligned comparison rows. */
 static int
 git_diff_file_position (git_window_t *win, gboolean from_editor, int position)
@@ -2306,8 +2819,11 @@ git_diff_file_position (git_window_t *win, gboolean from_editor, int position)
     git_t *git = win->git;
     GVariant *reply;
     int mapped = -1;
+    // a file of a commit: its line there, then where that line is now
+    const gboolean of_commit = win->tab != GIT_TAB_STATUS && git->commit != NULL;
 
-    if (win->tab != GIT_TAB_STATUS || win->comparison == 0 || win->merge_path != NULL)
+    if ((win->tab != GIT_TAB_STATUS && !(of_commit && !from_editor)) || win->comparison == 0
+        || win->merge_path != NULL)
         return -1;
     if (win->list == GIT_LIST_STAGED)
     {
@@ -2332,6 +2848,13 @@ git_diff_file_position (git_window_t *win, gboolean from_editor, int position)
         mapped = g_variant_get_int32 (reply);
         g_variant_unref (reply);
     }
+    if (of_commit && mapped > 0)
+    {
+        const git_change_t *change = git_list_change (win, git_list_of_tab (win));
+
+        mapped =
+            change != NULL ? git_commit_line_now (git, git->commit->sha, change->path, mapped) : -1;
+    }
     return mapped;
 }
 
@@ -2355,17 +2878,30 @@ git_show_worktree_file (void *data)
     {
         const int line = git_diff_file_position (win, FALSE, git_diff_row (win));
 
+        // the row of the cursor in the diff, the line on the same row of the editor
+        const int row = MAX (0, git_diff_row (win) - win->diff_top);
+
         if (git->host->open_file (git->host, file) && line > 0)
         {
             WEdit *edit = git->host->window_current (git->host);
 
-            if (edit != NULL && edit_widget_is_editor (CONST_WIDGET (edit))
-                && git->host->get_cursor_line (git->host, edit) != line)
+            if (edit != NULL && edit_widget_is_editor (CONST_WIDGET (edit)))
             {
-                // Freeze an open selection before moving the cursor to the diff's line.
-                if (edit->mark2 == -1)
-                    edit_mark_cmd (edit, FALSE);
-                (void) git->host->show_location (git->host, file, line);
+                if (git->host->get_cursor_line (git->host, edit) != line)
+                {
+                    // Freeze an open selection before moving the cursor to the diff's line.
+                    if (edit->mark2 == -1)
+                        edit_mark_cmd (edit, FALSE);
+                    (void) git->host->show_location (git->host, file, line);
+                }
+                edit = git->host->window_current (git->host);
+                if (edit != NULL && edit_widget_is_editor (CONST_WIDGET (edit)))
+                {
+                    const int rows = MAX (1, CONST_WIDGET (edit)->rect.lines - 2);
+
+                    edit_move_display (edit, MAX (0, line - 1 - MIN (row, rows - 1)));
+                    edit->force |= REDRAW_PAGE;
+                }
             }
         }
     }
@@ -2601,6 +3137,8 @@ git_group_draw (git_window_t *win)
     int i;
 
     git_group_sync_focus (win);
+    if (git_diff_free_cursor (win))
+        git_diff_cursor_follow (win);
     for (i = 0; i < GIT_PANE_COUNT; i++)
         if (win->pane[i] != NULL)
             widget_draw (WIDGET (win->pane[i]));
@@ -2805,6 +3343,7 @@ git_comparison_update (git_window_t *win, int list, const git_change_t *change)
                            &win->comparison_width, &win->diff_change);
             // the first change under some context, the cursor on it
             win->diff_top = MAX (0, win->diff_change - GIT_DIFF_CONTEXT);
+            win->diff_cursor = MAX (0, win->diff_change);
             if (base != NULL)
             {
                 char *path = g_build_filename (git->root, change->path, (char *) NULL);
@@ -2931,6 +3470,7 @@ git_diff_update (git_window_t *win)
         git_comparison_clear (win);
         win->diff_top = 0;
         win->diff_left = 0;
+        win->diff_cursor = win->diff_col = win->diff_want_col = 0;
         if (c != NULL)
             git_comparison_update (win, list, c);
         if (of != NULL)
@@ -3275,6 +3815,7 @@ git_window_open_root (git_t *git, char *root, int tab, unsigned long project_doc
     win->tab = tab;
     win->list = GIT_LIST_UNSTAGED;
     win->diff_change = -1;
+    win->diff_side = 1;
     git->win = win;
     win->project_dock = project_dock;
     git_read_status (git);
@@ -3359,6 +3900,8 @@ git_window_focus_diff (git_window_t *win, int line)
         {
             win->diff_top = row;
             win->diff_change = -1;
+            win->diff_cursor = row;
+            win->diff_col = win->diff_want_col = 0;
         }
     }
     win->in_diff = TRUE;

@@ -2731,12 +2731,14 @@ dview_shows_symbols (const WDiff *dview)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* Syntax and word attributes are byte-indexed, but the pane is measured in cells. */
+/* Syntax and word attributes are byte-indexed, but the pane is measured in cells.  The characters
+   [@mark_from, @mark_to) of @text are marked, in the colors of the editor's mark */
 static void
 dview_draw_text (const WDiff *dview, int y, int x, int width, const char *text, const int *syntax,
-                 int background, const char *attributes, int changed_background, gboolean emphasize)
+                 int background, const char *attributes, int changed_background, gboolean emphasize,
+                 int mark_from, int mark_to)
 {
-    int column = 0;
+    int column = 0, unit = 0;
 
     tty_gotoyx (y, x);
     for (size_t byte = 0; text[byte] != '\0';)
@@ -2763,11 +2765,15 @@ dview_draw_text (const WDiff *dview, int y, int x, int width, const char *text, 
             break;
         if (column != 0 || cells != 0)
         {
-            tty_setcolor (dview_compose (syntax[byte], changed ? changed_background : background,
-                                         changed && emphasize));
+            if (unit >= mark_from && unit < mark_to)
+                tty_setcolor (EDITOR_MARKED_COLOR);
+            else
+                tty_setcolor (dview_compose (
+                    syntax[byte], changed ? changed_background : background, changed && emphasize));
             tty_print_anychar (ch);
         }
         column += cells;
+        unit++;
         byte += len;
     }
     if (column < width)
@@ -2775,6 +2781,137 @@ dview_draw_text (const WDiff *dview, int y, int x, int width, const char *text, 
         tty_setcolor (background);
         tty_draw_hline (y, x + column, ' ', width - column);
     }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The column of line @p where the character at column @col starts, its byte in @byte; past the
+   end, or with @col < 0, the width of the line and its length without the newline.  Columns are
+   those of the drawing: a character one, a tab up to its stop */
+
+static int
+dview_line_column (const WDiff *dview, const DIFFLN *p, int col, gsize *byte)
+{
+    const int ts = dview->tab_size > 0 && dview->tab_size < 9 ? dview->tab_size : 8;
+    const char *s = p->p;
+    const gsize len = s != NULL ? p->u.len : 0;
+    gsize b = 0;
+    int u = 0, i = 0;
+
+    while (b < len && s[b] != '\n' && !(s[b] == '\r' && (b + 1 == len || s[b + 1] == '\n')))
+    {
+        int units = 1, bytes = 1;
+
+        if (s[b] == '\t')
+            units = TAB_SKIP (ts, i);
+        else if (dview->utf8)
+            (void) dview_get_utf (s, b, &bytes);
+        // the stops of the tabs as cvt_mget () counts them: by bytes
+        i += s[b] == '\t' ? units : bytes;
+        if (col >= 0 && col < u + units)
+            break;
+        u += units;
+        b += (gsize) bytes;
+    }
+    if (byte != NULL)
+        *byte = b;
+    return u;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cells of the screen the character at byte @b of @s takes, as dview_draw_text () draws it */
+
+static int
+dview_char_cells (const WDiff *dview, const char *s, gsize b)
+{
+    int len = 1;
+    int ch = dview->utf8 ? dview_get_utf (s, b, &len) : dview_get_byte (s, b);
+
+    if (!mc_global.utf8_display)
+        return 1;
+    if (dview->utf8 && !g_unichar_isprint (ch))
+        ch = '.';
+    else if (!dview->utf8)
+        ch = convert_from_8bit_to_utf_c ((unsigned char) ch, dview->converter);
+    return g_unichar_iszerowidth (ch) ? 0 : (g_unichar_iswide (ch) ? 2 : 1);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cells of each column of line @p, one int each, into @cells; a tab is a column of one cell
+   up to its stop */
+
+static void
+dview_line_cells (const WDiff *dview, const DIFFLN *p, GArray *cells)
+{
+    const int ts = dview->tab_size > 0 && dview->tab_size < 9 ? dview->tab_size : 8;
+    const char *s = p->p;
+    const gsize len = s != NULL ? p->u.len : 0;
+    gsize b = 0;
+    int i = 0;
+
+    g_array_set_size (cells, 0);
+    while (b < len && s[b] != '\n' && !(s[b] == '\r' && (b + 1 == len || s[b + 1] == '\n')))
+    {
+        int bytes = 1;
+
+        if (s[b] == '\t')
+        {
+            const int units = TAB_SKIP (ts, i);
+            const int one = 1;
+
+            for (int k = 0; k < units; k++)
+                g_array_append_val (cells, one);
+            i += units;
+        }
+        else
+        {
+            const int c = dview_char_cells (dview, s, b);
+
+            if (dview->utf8)
+                (void) dview_get_utf (s, b, &bytes);
+            g_array_append_val (cells, c);
+            i += bytes;
+        }
+        b += (gsize) bytes;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The cells of the row @row of the side @side, one per column when it has no line there */
+
+static GArray *
+dview_row_cells (const WDiff *dview, int side, int row)
+{
+    GArray *cells = g_array_new (FALSE, FALSE, sizeof (int));
+
+    if (dview->nfiles == 2 && side >= DIFF_LEFT && side <= DIFF_RIGHT && row >= 0
+        && (guint) row < dview->a[side]->len)
+    {
+        const DIFFLN *p = &g_array_index (dview->a[side], DIFFLN, row);
+
+        if (p->line != 0)
+            dview_line_cells (dview, p, cells);
+    }
+    return cells;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The columns [@from, @to) of the row @row of the side @ord that are marked; FALSE when none */
+
+static gboolean
+dview_row_mark_columns (const WDiff *dview, diff_place_t ord, size_t row, int *from, int *to)
+{
+    const gboolean forward = dview->mark_from < dview->mark_to
+        || (dview->mark_from == dview->mark_to && dview->mark_from_col <= dview->mark_to_col);
+    const int r1 = forward ? dview->mark_from : dview->mark_to;
+    const int c1 = forward ? dview->mark_from_col : dview->mark_to_col;
+    const int r2 = forward ? dview->mark_to : dview->mark_from;
+    const int c2 = forward ? dview->mark_to_col : dview->mark_from_col;
+
+    if (!dview->marked || (int) ord != dview->mark_side || (int) row < r1 || (int) row > r2)
+        return FALSE;
+    *from = (int) row == r1 ? c1 : 0;
+    *to = (int) row == r2 ? c2 : G_MAXINT;
+    return *from < *to;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -2798,6 +2935,8 @@ dview_display_file (const WDiff *dview, diff_place_t ord, int r, int c, int heig
     int line_color;
     int sz;
     gboolean mark_line = FALSE;
+    gboolean row_marked;
+    int mark_from, mark_to;
     const int c_added = dview_pair_on_terminal_ground (DIFFVIEWER_ADDED_COLOR, LINE_DISTANCE);
     const int c_removed = dview_pair_on_terminal_ground (DIFFVIEWER_REMOVED_COLOR, LINE_DISTANCE);
     const int c_changed = dview_pair_on_terminal_ground (DIFFVIEWER_CHANGED_COLOR, LINE_DISTANCE);
@@ -2846,6 +2985,16 @@ dview_display_file (const WDiff *dview, diff_place_t ord, int r, int c, int heig
         int ch;
         p = (DIFFLN *) &g_array_index (dview->a[ord], DIFFLN, i);
         ch = p->ch;
+        row_marked = dview_row_mark_columns (dview, ord, i, &mark_from, &mark_to);
+        // on the screen: from the first column shown
+        if (row_marked)
+        {
+            mark_from = MAX (mark_from - skip, 0);
+            if (mark_to != G_MAXINT)
+                mark_to -= skip;
+        }
+        else
+            mark_from = mark_to = -1;
         line_color = CORE_NORMAL_COLOR;
         if (display_symbols)
         {
@@ -2923,7 +3072,7 @@ dview_display_file (const WDiff *dview, diff_place_t ord, int r, int c, int heig
                     }
 
                     dview_draw_text (dview, r + j, c, width, buf, scol, c_chgline, att, c_chgnew,
-                                     mark_line);
+                                     mark_line, mark_from, mark_to);
                     continue;
                 }
 
@@ -2958,11 +3107,13 @@ dview_display_file (const WDiff *dview, diff_place_t ord, int r, int c, int heig
                 line_color = c_changed;
             if (ch == CNF_CH)
                 line_color = c_conflict;
+            mark_from = mark_to = -1;
             tty_setcolor (line_color);
             memset (scol, -1, sizeof (scol));
             fill_by_space (buf, width, TRUE);
         }
-        dview_draw_text (dview, r + j, c, width, buf, scol, line_color, NULL, 0, FALSE);
+        dview_draw_text (dview, r + j, c, width, buf, scol, line_color, NULL, 0, FALSE, mark_from,
+                         mark_to);
     }
 
     tty_setcolor (CORE_NORMAL_COLOR);
@@ -3098,7 +3249,7 @@ dview_update (WDiff *dview)
     dview_frame_colors_drop ();
 
     // use an actual length of dview->a
-    if (dview->display_numbers != 0)
+    if (dview->display_numbers != 0 && !dview->embedded)
         dview->display_numbers = calc_nwidth (dview);
 
 #define PANE(o, px, py, pw, ph)                                                                    \
@@ -3282,6 +3433,8 @@ dview_embedded_new (const char *left, const char *right, const char *left_label,
     dview->syntax_name[DIFF_RIGHT] = g_strdup (right_name);
     dview->read_only[DIFF_LEFT] = TRUE;
     dview->read_only[DIFF_RIGHT] = TRUE;
+    // the number of each line in front of it, four columns whatever the length of the files
+    dview->display_numbers = DIFFVIEWER_NUMBERS;
     if (base != NULL && merge3_init (dview, base, result_label) < 0)
     {
         dview_embedded_free (dview);
@@ -3320,6 +3473,129 @@ dview_embedded_draw (WDiff *dview, const WRect *area, int top, int offset, gbool
     dview->skip_cols = offset;
     dview->new_frame = TRUE;
     dview_update (dview);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* Mark the side @side of two files from the column @from_col of the row @from to the column
+   @to_col of the row @to, that one left out; a side < 0 marks nothing */
+
+gboolean
+dview_embedded_mark (WDiff *dview, int side, int from, int from_col, int to, int to_col)
+{
+    const int last = (int) dview->a[DIFF_LEFT]->len - 1;
+
+    if (side < 0)
+    {
+        dview->marked = FALSE;
+        return TRUE;
+    }
+    if (dview->nfiles != 2 || side > DIFF_RIGHT || last < 0)
+        return FALSE;
+    dview->marked = TRUE;
+    dview->mark_side = side;
+    dview->mark_from = CLAMP (from, 0, last);
+    dview->mark_from_col = MAX (from_col, 0);
+    dview->mark_to = CLAMP (to, 0, last);
+    dview->mark_to_col = MAX (to_col, 0);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The text marked, a newline between two lines; the rows that are lines of the other side only
+   are none of them.  NULL when nothing is marked */
+
+char *
+dview_embedded_marked_text (const WDiff *dview)
+{
+    GString *text;
+    gboolean first = TRUE;
+    int row;
+
+    if (!dview->marked)
+        return NULL;
+    text = g_string_new (NULL);
+    for (row = MIN (dview->mark_from, dview->mark_to);
+         row <= MAX (dview->mark_from, dview->mark_to); row++)
+    {
+        const DIFFLN *p = &g_array_index (dview->a[dview->mark_side], DIFFLN, row);
+        int from, to;
+        gsize b1, b2;
+
+        if (p->line == 0)
+            continue;
+        if (!first)
+            g_string_append_c (text, '\n');
+        first = FALSE;
+        if (!dview_row_mark_columns (dview, (diff_place_t) dview->mark_side, (size_t) row, &from,
+                                     &to))
+            continue;
+        (void) dview_line_column (dview, p, from, &b1);
+        (void) dview_line_column (dview, p, to == G_MAXINT ? -1 : to, &b2);
+        if (b2 > b1)
+            g_string_append_len (text, (const char *) p->p + b1, (gssize) (b2 - b1));
+    }
+    return g_string_free (text, FALSE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The columns of the row @row of the side @side: 0 for a row that is a line of the other side
+   only, -1 when there is no such row */
+
+int
+dview_embedded_width (const WDiff *dview, int side, int row)
+{
+    const DIFFLN *p;
+
+    if (dview->nfiles != 2 || side < DIFF_LEFT || side > DIFF_RIGHT || row < 0
+        || (guint) row >= dview->a[side]->len)
+        return -1;
+    p = &g_array_index (dview->a[side], DIFFLN, row);
+    return p->line == 0 ? 0 : dview_line_column (dview, p, -1, NULL);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+int
+dview_embedded_cells (const WDiff *dview, int side, int row, int from, int to)
+{
+    GArray *cells = dview_row_cells (dview, side, row);
+    int n = 0, k;
+
+    for (k = MAX (from, 0); k < to; k++)
+        n += (guint) k < cells->len ? g_array_index (cells, int, k) : 1;
+    g_array_free (cells, TRUE);
+    return n;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+int
+dview_embedded_column_at (const WDiff *dview, int side, int row, int from, int cell)
+{
+    GArray *cells = dview_row_cells (dview, side, row);
+    int k, n = 0;
+
+    for (k = MAX (from, 0); (guint) k < cells->len; k++)
+    {
+        const int c = g_array_index (cells, int, k);
+
+        if (n + c > cell)
+            break;
+        n += c;
+    }
+    // past the end of the line a column is a cell
+    if ((guint) k >= cells->len)
+        k += MAX (0, cell - n);
+    g_array_free (cells, TRUE);
+    return k;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+int
+dview_embedded_gutter (const WDiff *dview)
+{
+    return dview->display_numbers + (dview_shows_symbols (dview) ? 1 : 0) + 1;
 }
 
 /* --------------------------------------------------------------------------------------------- */

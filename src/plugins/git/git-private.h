@@ -234,6 +234,20 @@ struct git_window_t
     char *diff_title;
     int diff_top;
     int diff_change;  // the row of the change n or p went to, shown under some context; -1
+    // the cursor of a split diff that is no merge: its row, its column in the text of the side
+    // before any scrolling, and the column Up and Down keep to, as in the editor
+    int diff_cursor;
+    int diff_col;
+    int diff_want_col;
+    // text of one side of a split diff marked, to copy: from a row and a column to the cursor
+    int diff_side;  // of a split diff, the one with the keys and the cursor: 0 left, 1 right
+    gboolean diff_marked;
+    gboolean mark_pressed;  // the mouse down on a side, not drawn over it yet
+    int mark_side;          // 0 the left side, 1 the right one
+    int mark_from;
+    int mark_from_col;
+    int mark_to;
+    int mark_to_col;
     int diff_left;
     int refs_x, refs_cols;  // the choice of the refs of the graph on its list, 0 wide if not
     int diff_width;         // of its widest line, for the scrollbar along it
