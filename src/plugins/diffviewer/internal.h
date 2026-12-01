@@ -168,6 +168,7 @@ typedef struct WDiff
     int bias;
     gboolean new_frame;
     gboolean focused;
+    gboolean embedded;  // drawn in a window of another plugin: no status lines, as two files
     int skip_rows;
     int skip_cols;
     gboolean display_symbols;

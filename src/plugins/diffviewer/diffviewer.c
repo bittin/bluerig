@@ -144,8 +144,7 @@ comparison_open (diffviewer_t *plugin, GVariant *args)
     id = g_new (guint64, 1);
     *id = ++plugin->last_id;
     g_hash_table_insert (plugin->views, id, cmp);
-    return g_variant_new ("(tuui)", *id, cmp->view->a[DIFF_LEFT]->len, width,
-                          MAX (0, first_change - 3));
+    return g_variant_new ("(tuui)", *id, cmp->view->a[DIFF_LEFT]->len, width, first_change);
 }
 
 /* --------------------------------------------------------------------------------------------- */

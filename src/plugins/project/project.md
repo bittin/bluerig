@@ -60,11 +60,12 @@ The `[≠]` button in the Project title and **Changed files only** in the Git
 menu toggle the same filter, which includes deleted files. The button is
 highlighted and the title shows an asterisk while the filter is active.
 The skin sets the button glyph with `project-filter-char` in `[widget-editor]`.
-**Git status** and **Git log** in the Git menu open the Git plugin
-for the project's repository. Git Status opens below the project tree in the
-debugger panel's slot. Selecting a changed file in Project selects it in
-Git Status. In Git Status, press Enter or double-click a file to select it
-in Project. Closing Git Status restores the debugger panel.
+**Git status** (Alt-C) and **Git log** (Alt-L) in the Git menu open the Git
+plugin for the project's repository. Git Status opens below the project tree
+in the debugger panel's slot. The cursor in Project and the cursor in Git
+Status follow each other. In Git Status, Enter or a double click goes to the
+diff of the file, and Esc returns to the project tree. Closing Git Status
+restores the debugger panel.
 
 Shows the directories and files of the project. The active file can show its
 functions, types and variables; the Ctags plugin finds them. For files over

@@ -2990,6 +2990,37 @@ project_call (void *data, const char *method, GVariant *args, GError **error)
     }
     if (strcmp (method, "toggle-changed-files") == 0)
         return g_variant_new_boolean (project_toggle_changed_files (project) == MC_EPR_OK);
+    if (strcmp (method, "git-aside") == 0)
+    {
+        /* the place under the tree: the debugger's while a program is debugged, Git status's
+           the rest of the time; the tree as it is, none opened for it */
+        gboolean aside = FALSE;
+        GVariantDict git_args;
+        GVariant *git_reply;
+        gboolean done = FALSE;
+
+        if (project->tree == NULL || project->root == NULL || args == NULL)
+            return g_variant_new_boolean (FALSE);
+        (void) g_variant_lookup (args, "aside", "b", &aside);
+        g_variant_dict_init (&git_args, NULL);
+        g_variant_dict_insert (&git_args, "project-dock", "t",
+                               (guint64) WIDGET (project->tree)->id);
+        if (!aside)
+        {
+            g_variant_dict_insert_value (&git_args, "path",
+                                         g_variant_new_bytestring (project->root));
+            g_variant_dict_insert (&git_args, "background", "b", TRUE);
+        }
+        git_reply = project->host->service_call (project->host, "git",
+                                                 aside ? "close-docked" : "open-status",
+                                                 g_variant_dict_end (&git_args), NULL);
+        if (git_reply != NULL)
+        {
+            done = g_variant_get_boolean (git_reply);
+            g_variant_unref (git_reply);
+        }
+        return g_variant_new_boolean (done);
+    }
     if (strcmp (method, "open-status") == 0 || strcmp (method, "open-log") == 0)
     {
         const mc_ep_result_t result = project_open_git (project, method, NULL, 0);

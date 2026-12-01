@@ -27,10 +27,10 @@ configuration and user identity apply.
  │ the next commit                    ││ or of the commit      │
  └────────────────────────────────────┘│                       │
  ╔═[ 1 Status ] [ 2 Log ] [ 3 Graph ]═╗│                       │
- ║ changes not staged                 ║│                       │
+ ║ not staged                         ║│                       │
  ╚════════════════════════════════════╝│                       │
- ┌─[Staged changes]───────────────────┐│                       │
- │ staged changes                     ││                       │
+ ┌─[Staged]───────────────────────────┐│                       │
+ │ staged                             ││                       │
  └────────────────────────────────────┘└───────────────────────┘
 ```
 
@@ -38,7 +38,7 @@ In the Git application mode there are four windows:
 
 1. The commit message.
 2. The list of changes with the Status, Log and Graph tabs.
-3. The index (Staged changes).
+3. The index (Staged).
 4. The diff of the selected file or commit.
 
 The list title shows the branch and how it differs from its upstream. For
@@ -46,35 +46,43 @@ example, *master +2 -1* means that two commits are not pushed yet and one is
 not pulled yet. The *+* and *-* characters before the numbers are set by the
 *ahead* and *behind* keys of the *[git-graph]* section of the skin.
 
-A closed window gets its item back in the Window menu; Esc or F10 closes the
-whole Git window, and the commit message stays for the next time.
+A closed window gets its item back in the Window menu; F10 closes the whole
+Git window, and the commit message stays for the next time.
+
+The keys are the same in the Git window and in Project. The key bar shows
+the keys of the window with the focus: the list, the diff or the merge.
 
 |  |  |
 |--|--|
 | 1, 2, 3 | Status, Log and Graph tabs |
-| Tab | Next window: changes, staged, diff |
+| Tab | Next window: not staged, staged, diff |
 | Right | From the list to the diff |
-| Left at the left edge | Leave the diff |
-| Enter | In a two-way Project diff, go to the next change. In standalone Git, leave the diff |
-| n, Space | Next change in a two-way Project diff |
-| p, Backspace | Previous change in a two-way Project diff |
-| Ctrl-S | Toggle syntax highlighting in a two-way diff |
 | F5, Ctrl-R | Read everything again |
-| F6 | git push |
-| F7 | git pull |
-| Shift-F5 | git fetch |
-| Shift-F7, b | Branches |
+| F6 | git push, in a list |
+| F7 | git pull, in a list |
+| Shift-F5 | git fetch, in a list |
+| Shift-F7, b | Branches, in a list |
 | F1 | This help |
-| Esc | In a Project diff, keep focus there. Otherwise leave the diff or the commit files, or close the Git window |
+| Esc | In a list: in Project back to the project tree, else close the Git window. From the commit files back to the commits |
 | F10 | Close the Git window |
 
 With the diffviewer plugin loaded, a text file opens in two columns. The
 Status tab compares the index with the working tree or HEAD with the index.
-A commit file compares the first parent with the commit. In the comparison
-F7 or / opens search in a two-way Project diff, and Shift-F7 continues it. In standalone Git, / opens search and n continues it.
+A commit file compares the first parent with the commit. An empty side says
+why it is empty: *New file*, *Not tracked* or *Deleted*.
 
 In the diff window Up, Down, PgUp, PgDn, Home, End and Space scroll the text,
 Right and Left scroll it sideways.
+
+|  |  |
+|--|--|
+| Enter, n | Next change |
+| p | Previous change |
+| F7, / | Search |
+| Shift-F7 | Search again |
+| F4 | Open the file; from Project, at the line of the diff |
+| Ctrl-S | Toggle syntax highlighting in a two-way diff |
+| Esc, Left at the left edge | Back to the list |
 
 Push, pull and fetch run interactively in the built-in terminal: git can ask
 for a password or an SSH key passphrase.
@@ -85,15 +93,16 @@ Unstaged changes, including the files git does not track (*?*), and staged
 changes. A file with a merge conflict is marked *U*. With diffviewer
 loaded, selecting it shows the local version, the merge result calculated
 from the common ancestor, and the incoming version. Press Right to focus the
-merge. [ and ] move between unresolved conflicts. F5 and F6 take the left
-and right changes into the result. Shift-F5 and Shift-F6 remove those choices.
-F2 saves the resolved result to the working tree. Space in the status list
-stages the saved file.
+merge. The title of the result shows how many conflicts are left. Enter, n
+and ] go to the next unresolved conflict, p and [ to the previous one. F5 and
+F6 take the left and right changes into the result. Shift-F5 and Shift-F6
+remove those choices. F2 saves the resolved result to the working tree and
+returns to the file in the list, where Space stages it.
 
 |  |  |
 |--|--|
-| Space | Stage or unstage the file |
-| Enter | From Project, focus the diff. In standalone Git, stage or unstage the file |
+| Enter | To the diff of the file |
+| Space, Ins | Stage or unstage the file |
 | a | Stage all or unstage all |
 | F2, c | To the commit message; F2 there commits |
 | F3, A | Amend the last commit |

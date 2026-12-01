@@ -42,7 +42,9 @@ enum
     GIT_ACT_STATUS,
     GIT_ACT_LOG,
     GIT_ACT_COMMIT,
-    GIT_ACT_CHANGED_FILES
+    GIT_ACT_CHANGED_FILES,
+    GIT_ACT_NEXT_CHANGE,
+    GIT_ACT_PREV_CHANGE
 };
 
 enum
@@ -199,6 +201,8 @@ typedef struct
     WEditWindow window;
     git_window_t *group;  // NULL once the plugin is gone
     int role;
+    WTabset *tabs;            // on the top of the frame of the list: Status, Log, Graph
+    dlg_colors_t tab_colors;  // those of the tabs, after the frame of the list
 } git_pane_t;
 
 struct git_window_t
@@ -209,6 +213,8 @@ struct git_window_t
     unsigned long project_dock;       // widget id of the Project tree
     unsigned long replaced_dock;      // tree or debugger hidden while this view uses its slot
     gboolean moving_focus;            // the plugin takes the focus to another of its windows
+    gboolean taking_focus;            // one of its windows is told it has the focus: its owner
+                                      // still has the last one as the current
     gint64 unfocused;                 // when one of its windows lost the focus
     int tab;
     int list;          // the list the cursor is in
@@ -219,6 +225,7 @@ struct git_window_t
     guint comparison_rows;
     guint comparison_width;
     char *merge_path;
+    char *hint;  // on the bottom of the frame of the list till the next key, NULL when none
     GBytes *merge_index[3];
     GBytes *merge_worktree;
     gboolean merge_can_save;
@@ -226,6 +233,7 @@ struct git_window_t
     char *diff_of;  // what it is the diff of, so that it is not made again
     char *diff_title;
     int diff_top;
+    int diff_change;  // the row of the change n or p went to, shown under some context; -1
     int diff_left;
     int refs_x, refs_cols;  // the choice of the refs of the graph on its list, 0 wide if not
     int diff_width;         // of its widest line, for the scrollbar along it
@@ -267,6 +275,9 @@ void git_window_open (git_t *git, void *edit, int tab);
 gboolean git_window_open_root (git_t *git, char *root, int tab, unsigned long project_dock);
 void git_window_return_project (git_window_t *win);
 gboolean git_window_focus_diff (git_window_t *win, int line);
+void git_window_background (git_window_t *win, void *previous);
+void git_diff_change (git_window_t *win, gboolean forward);
+void git_window_close (git_window_t *win);
 gboolean git_window_select_path (git_window_t *win, const char *path);
 void git_group_show_later (void *data);
 

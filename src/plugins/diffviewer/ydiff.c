@@ -2460,7 +2460,7 @@ dview_compute_areas (WDiff *dview)
 {
     Widget *w = WIDGET (dview);
 
-    dview->height = w->rect.lines - (dview->nfiles == 3 ? 1 : 0);
+    dview->height = w->rect.lines - (dview->nfiles == 3 && !dview->embedded ? 1 : 0);
     dview->half1 = w->rect.cols / 2;
     dview->half2 = w->rect.cols - dview->half1;
 
@@ -3114,22 +3114,25 @@ dview_update (WDiff *dview)
 
     if (dview->nfiles == 3)
     {
+        // the status line over each frame; embedded, the title of the result has the count
+        const int sy = dview->embedded ? 0 : 1;
+
         if (dview->full)
-            PANE (DIFF_MERGED, 0, 1, width, height);
+            PANE (DIFF_MERGED, 0, sy, width, height);
         else if (width >= MERGE3_MIN_COLS || height < 9)
         {
-            PANE (DIFF_LEFT, 0, 1, width / 3, height);
-            PANE (DIFF_MERGED, width / 3, 1, width / 3, height);
-            PANE (DIFF_RIGHT, 2 * (width / 3), 1, width - 2 * (width / 3), height);
+            PANE (DIFF_LEFT, 0, sy, width / 3, height);
+            PANE (DIFF_MERGED, width / 3, sy, width / 3, height);
+            PANE (DIFF_RIGHT, 2 * (width / 3), sy, width - 2 * (width / 3), height);
         }
         else
         {
             /* a narrow screen: the two sides above, the result below them */
-            const int top = (height - 1) / 2;
+            const int top = (height - sy) / 2;
 
-            PANE (DIFF_LEFT, 0, 1, width / 2, top);
-            PANE (DIFF_RIGHT, width / 2, 1, width - width / 2, top);
-            PANE (DIFF_MERGED, 0, top + 2, width, height - 1 - top);
+            PANE (DIFF_LEFT, 0, sy, width / 2, top);
+            PANE (DIFF_RIGHT, width / 2, sy, width - width / 2, top);
+            PANE (DIFF_MERGED, 0, top + 2 * sy, width, height - sy - top);
         }
     }
     else if (dview->full)
@@ -3181,7 +3184,23 @@ dview_update (WDiff *dview)
 
             // the name of the file on the top line, as a panel has it; the middle of a merge
             // is the result, and its base goes on the bottom line
-            if (dview->nfiles == 3 && panes[i].ord == DIFF_MERGED)
+            if (dview->nfiles == 3 && panes[i].ord == DIFF_MERGED && dview->embedded)
+            {
+                // no status line: what is left to do is in the title, a star when unsaved
+                char *count = dview->nconflicts == 0
+                    ? g_strdup (_ ("no conflicts"))
+                    : g_strdup_printf (ngettext ("%d conflict", "%d conflicts", dview->nconflicts),
+                                       dview->nconflicts);
+
+                dview_frame_title (y, x, w, xwidth,
+                                   dview->merged[DIFF_MERGED] ? _ ("* Result:") : _ ("Result:"),
+                                   count);
+                g_free (count);
+                dview_frame_title (bottom, x, w, xwidth, _ ("Base:"),
+                                   dview->merge_base_label != NULL ? dview->merge_base_label
+                                                                   : dview->merge_base);
+            }
+            else if (dview->nfiles == 3 && panes[i].ord == DIFF_MERGED)
             {
                 dview_frame_title (y, x, w, xwidth, _ ("Result:"), dview->label[DIFF_MERGED]);
                 dview_frame_title (bottom, x, w, xwidth, _ ("Base:"),
@@ -3202,7 +3221,7 @@ dview_update (WDiff *dview)
     for (i = 0; i < npanes; i++)
         if (panes[i].w > 2 && panes[i].h > 2)
         {
-            if (dview->nfiles == 3)
+            if (dview->nfiles == 3 && !dview->embedded)
                 dview_status (dview, panes[i].ord, panes[i].w, panes[i].y - 1, panes[i].x);
             dview_display_file (dview, panes[i].ord, panes[i].y + 1, panes[i].x + 1, panes[i].h - 2,
                                 panes[i].w - 2);
@@ -3253,6 +3272,7 @@ dview_embedded_new (const char *left, const char *right, const char *left_label,
 {
     WDiff *dview = g_new0 (WDiff, 1);
 
+    dview->embedded = TRUE;
     if (dview_init (dview, left, right, left_label, right_label, DATA_SRC_MEM) < 0)
     {
         g_free (dview);

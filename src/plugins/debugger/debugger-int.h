@@ -215,6 +215,11 @@ typedef struct
     // debug mode: the file windows take the keys of the debugger, F3 to F8, whether the program
     // runs or not (bluerig --debug, or Window > Debug keys in files)
     gboolean debug_mode;
+    // the place of the panel under the tree of the project given to Git status, while nothing runs
+    gboolean git_in_place;
+    gboolean git_placed;   // the first time done: the windows of the start are there
+    gboolean panel_asked;  // the panel shown by the user while nothing runs: it stays
+    gboolean git_place_pending;
     gboolean layout_pushed;       // the editor keeps the windows of before debugging
     edit_tree_t *session_window;  // the panel, a tree window; NULL when it is closed
     mctree_model_t *panel_model;  // what it shows
@@ -314,6 +319,7 @@ void debug_window_buttonbar (const debugger_t *debug, Widget *w);
 void debug_editor_buttonbar (debugger_t *debug, Widget *edit);
 gboolean debug_session_close_window (WEditWindow *win);
 void debug_session_refresh (debugger_t *debug);
+void debug_git_place_update (debugger_t *debug);
 void debug_bar_labels (const debugger_t *debug);
 /* The members the panel has read are of before: the program has stopped again, another frame is
    chosen */
@@ -324,6 +330,7 @@ void debug_panel_show_registers (debugger_t *debug);
 /* The debugger is gone: the panel tells it, with nothing to show */
 void debug_panel_ended (debugger_t *debug);
 mc_ep_result_t debug_session_show (void *data, void *edit);
+mc_ep_result_t debug_session_ask (void *data, void *edit);
 mc_ep_window_state_t debug_panel_state (void *data);
 void debug_panel_show (void *data);
 void debug_panel_close (void *data);

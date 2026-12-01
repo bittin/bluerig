@@ -1016,5 +1016,5 @@ mc_ep_result_t
 debug_show_watches (void *data, void *edit)
 {
     // the watches are in the panel
-    return debug_session_show (data, edit);
+    return debug_session_ask (data, edit);
 }

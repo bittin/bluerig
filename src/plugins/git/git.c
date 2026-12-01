@@ -47,7 +47,7 @@
 #include "src/editor/edit-impl.h"
 #include "src/editor/editwidget.h"
 #include "src/editor/editwindow.h"
-#include "src/keymap.h"  // editor_map
+#include "src/keymap.h"  // editor_map, keymap_menu_shortcut ()
 
 #include "git-private.h"
 #include "git.h"
@@ -101,6 +101,25 @@ git_log_part (git_t *git, guint skip, int limit)
 /* The plugin */
 /* --------------------------------------------------------------------------------------------- */
 
+/* In Project the windows Git open in it, for the repository of the project */
+static mc_ep_result_t
+git_project_action (git_t *git, const char *method)
+{
+    GVariant *reply;
+    gboolean ok;
+
+    if (git->home != NULL || git->host->service_call == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    reply = git->host->service_call (git->host, "project", method, NULL, NULL);
+    if (reply == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    ok = g_variant_get_boolean (reply);
+    g_variant_unref (reply);
+    return ok ? MC_EPR_OK : MC_EPR_FAILED;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static gboolean
 git_run_command (git_t *git, int cmd, void *edit)
 {
@@ -108,7 +127,15 @@ git_run_command (git_t *git, int cmd, void *edit)
     {
     case GIT_CMD_STATUS:
     case GIT_CMD_LOG:
+    {
+        // the key and the menu open the same windows
+        const mc_ep_result_t in_project =
+            git_project_action (git, cmd == GIT_CMD_LOG ? "open-log" : "open-status");
+
+        if (in_project != MC_EPR_NOT_SUPPORTED)
+            return in_project == MC_EPR_OK;
         git_window_open (git, edit, cmd == GIT_CMD_LOG ? GIT_TAB_LOG : GIT_TAB_STATUS);
+    }
         return TRUE;
     case GIT_CMD_COMMIT:
     {
@@ -256,24 +283,6 @@ git_file_close (void *data, void *edit)
 /* --------------------------------------------------------------------------------------------- */
 
 static mc_ep_result_t
-git_project_action (git_t *git, const char *method)
-{
-    GVariant *reply;
-    gboolean ok;
-
-    if (git->home != NULL || git->host->service_call == NULL)
-        return MC_EPR_NOT_SUPPORTED;
-    reply = git->host->service_call (git->host, "project", method, NULL, NULL);
-    if (reply == NULL)
-        return MC_EPR_NOT_SUPPORTED;
-    ok = g_variant_get_boolean (reply);
-    g_variant_unref (reply);
-    return ok ? MC_EPR_OK : MC_EPR_FAILED;
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-static mc_ep_result_t
 git_act_changed_files (void *data, void *edit)
 {
     (void) edit;
@@ -282,23 +291,42 @@ git_act_changed_files (void *data, void *edit)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The next or the previous change of the diff the window Git shows, as Enter and Backspace in it */
+static mc_ep_result_t
+git_act_change (git_t *git, gboolean forward)
+{
+    if (git->win == NULL || git->win->pane[GIT_PANE_DIFF] == NULL
+        || git->win->hidden[GIT_PANE_DIFF])
+        return MC_EPR_FAILED;
+    git_diff_change (git->win, forward);
+    return MC_EPR_OK;
+}
+
+static mc_ep_result_t
+git_act_next_change (void *data, void *edit)
+{
+    (void) edit;
+    return git_act_change (data, TRUE);
+}
+
+static mc_ep_result_t
+git_act_prev_change (void *data, void *edit)
+{
+    (void) edit;
+    return git_act_change (data, FALSE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static mc_ep_result_t
 git_act_status (void *data, void *edit)
 {
-    const mc_ep_result_t result = git_project_action (data, "open-status");
-
-    if (result != MC_EPR_NOT_SUPPORTED)
-        return result;
     return git_run_command (data, GIT_CMD_STATUS, edit) ? MC_EPR_OK : MC_EPR_FAILED;
 }
 
 static mc_ep_result_t
 git_act_log (void *data, void *edit)
 {
-    const mc_ep_result_t result = git_project_action (data, "open-log");
-
-    if (result != MC_EPR_NOT_SUPPORTED)
-        return result;
     return git_run_command (data, GIT_CMD_LOG, edit) ? MC_EPR_OK : MC_EPR_FAILED;
 }
 
@@ -635,10 +663,45 @@ git_service_call (void *data, const char *method, GVariant *args, GError **error
         return g_variant_new_boolean (strncmp (file, git->root, len) == 0 && file[len] == '/'
                                       && git_window_select_path (git->win, file + len + 1));
     }
+    if (strcmp (method, "close-docked") == 0)
+    {
+        // the place of Git status in Project given back, to the panel of the debugger
+        git_t *git = data;
+        guint64 dock;
+
+        if (git->win == NULL || args == NULL || !g_variant_lookup (args, "project-dock", "t", &dock)
+            || dock == 0 || dock != git->win->project_dock)
+            return g_variant_new_boolean (FALSE);
+        git_window_close (git->win);
+        return g_variant_new_boolean (git->win == NULL);
+    }
     if (strcmp (method, "open-status") == 0 || strcmp (method, "open-log") == 0)
     {
+        gboolean background = FALSE;
+        void *previous;
+
         if (args == NULL || !g_variant_lookup (args, "path", "^&ay", &path))
             return NULL;
+        // in the background: Git status, without its diff, the keys left where they are
+        (void) g_variant_lookup (args, "background", "b", &background);
+        if (background)
+        {
+            git_t *git = data;
+            guint64 dock = 0;
+
+            if (git->win != NULL)
+                return g_variant_new_boolean (TRUE);
+            if (!g_variant_lookup (args, "project-dock", "t", &dock) || dock == 0)
+                return g_variant_new_boolean (FALSE);
+            root = git_toplevel (path);
+            if (root == NULL)
+                return g_variant_new_boolean (FALSE);
+            previous = git->host->window_current (git->host);
+            if (!git_window_open_root (git, root, GIT_TAB_STATUS, (unsigned long) dock))
+                return g_variant_new_boolean (FALSE);
+            git_window_background (git->win, previous);
+            return g_variant_new_boolean (TRUE);
+        }
         root = git_toplevel (path);
         if (root == NULL)
             return NULL;
@@ -793,17 +856,39 @@ git_close (void *data)
 /* --------------------------------------------------------------------------------------------- */
 
 static const mc_ep_action_t git_actions[] = {
-    { "Status", git_act_status },
-    { "Log", git_act_log },
-    { "Commit", git_act_commit },
-    { "Changed files only", git_act_changed_files },
+    { "Status", git_act_status },           { "Log", git_act_log },
+    { "Commit", git_act_commit },           { "Changed files only", git_act_changed_files },
+    { "Next change", git_act_next_change }, { "Previous change", git_act_prev_change },
 };
+
+/* The key of a menu entry, that of the command of its action */
+static char *
+git_menu_shortcut (int action_index)
+{
+    switch (action_index)
+    {
+    case GIT_ACT_STATUS:
+        return keymap_menu_shortcut (GIT_KEYMAP_SECTION, git_commands[GIT_CMD_STATUS].name);
+    case GIT_ACT_LOG:
+        return keymap_menu_shortcut (GIT_KEYMAP_SECTION, git_commands[GIT_CMD_LOG].name);
+    case GIT_ACT_COMMIT:
+        return keymap_menu_shortcut (GIT_KEYMAP_SECTION, git_commands[GIT_CMD_COMMIT].name);
+    case GIT_ACT_NEXT_CHANGE:
+        return g_strdup ("Enter");
+    case GIT_ACT_PREV_CHANGE:
+        return g_strdup ("Backspace");
+    default:
+        return NULL;
+    }
+}
 
 static const mc_ep_cmd_menu_entry_t git_menu[] = {
     { MC_EP_MENU_COMMAND, NULL, 0, NULL },
     { N_ ("&Git"), N_ ("Changed files onl&y"), GIT_ACT_CHANGED_FILES, NULL },
     { N_ ("&Git"), N_ ("Git &status"), GIT_ACT_STATUS, NULL },
     { N_ ("&Git"), N_ ("Git &log"), GIT_ACT_LOG, NULL },
+    { N_ ("&Git"), N_ ("&Next change"), GIT_ACT_NEXT_CHANGE, NULL },
+    { N_ ("&Git"), N_ ("&Previous change"), GIT_ACT_PREV_CHANGE, NULL },
     { MC_EP_MENU_COMMAND, N_ ("Git commit..."), GIT_ACT_COMMIT, NULL },
 };
 
@@ -822,6 +907,7 @@ static const mc_editor_plugin_t git_plugin = {
     .action_count = G_N_ELEMENTS (git_actions),
     .cmd_menu_entries = git_menu,
     .cmd_menu_entry_count = G_N_ELEMENTS (git_menu),
+    .get_menu_shortcut = git_menu_shortcut,
     .help_file = "git.md",
     .help_node = "git",
     .summary = N_ ("Shows the changes and commits of the git work tree and writes commit messages"),
