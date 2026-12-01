@@ -281,6 +281,7 @@ void debug_error (debugger_t *debug, const char *message_text);
 void debug_requests_clear (debugger_t *debug);
 gboolean debug_alive (const debugger_t *debug);
 gboolean debug_session_live (const debugger_t *debug);
+gboolean debug_step_key_idle (const debugger_t *debug, int cmd);
 void debug_clear_current (debugger_t *debug);
 gboolean debug_source_is_asm (const char *file);
 gboolean debug_source_here (const char *file);

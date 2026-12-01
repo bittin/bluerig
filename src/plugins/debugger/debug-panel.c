@@ -158,8 +158,8 @@ debug_editor_buttonbar (debugger_t *debug, Widget *edit)
         for (i = 1; i <= 10; i++)
         {
             const int cmd = debug_command_of_key (debug, KEY_F (i));
-            const gboolean editors =
-                cmd == DEBUG_CMD_NONE || cmd == DEBUG_CMD_HELP || cmd == DEBUG_CMD_CLOSE;
+            const gboolean editors = cmd == DEBUG_CMD_NONE || cmd == DEBUG_CMD_HELP
+                || cmd == DEBUG_CMD_CLOSE || debug_step_key_idle (debug, cmd);
 
             // the bar sends the command to the editor, which gives it to handle_action()
             if (!editors && debug_session_button_label (cmd, debug->state) != NULL)

@@ -451,6 +451,26 @@ debug_session_live (const debugger_t *debug)
         || debug->state == DEBUG_STOPPED;
 }
 
+/* A command that steps a running program, while none runs: its key is the editor's, F7 Search,
+   F8 Delete, F4 Replace */
+gboolean
+debug_step_key_idle (const debugger_t *debug, int cmd)
+{
+    switch (cmd)
+    {
+    case DEBUG_CMD_PAUSE:
+    case DEBUG_CMD_STEP_INTO:
+    case DEBUG_CMD_STEP_OVER:
+    case DEBUG_CMD_STEP_OUT:
+    case DEBUG_CMD_RUN_TO_CURSOR:
+        return !debug_session_live (debug);
+    default:
+        return FALSE;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 void
 debug_clear_current (debugger_t *debug)
 {
@@ -1211,9 +1231,11 @@ debug_takes_key (const debugger_t *debug, int cmd, int key, const global_keymap_
         return debug_session_live (debug);
     if (debug_stepping (debug))
         return TRUE;
-    // debug mode: the commands of the debugger have their keys, the editor's F3 to F8 too
+    /* debug mode: the commands of the debugger have their keys, the editor's F3 to F8 too; the
+       steps only while a program runs */
     if (debug->debug_mode && cmd != DEBUG_CMD_LEAVE && cmd != DEBUG_CMD_EVALUATE
-        && cmd != DEBUG_CMD_STEP_INSTRUCTION && cmd != DEBUG_CMD_NEXT_INSTRUCTION)
+        && cmd != DEBUG_CMD_STEP_INSTRUCTION && cmd != DEBUG_CMD_NEXT_INSTRUCTION
+        && !debug_step_key_idle (debug, cmd))
         return TRUE;
     /* out of step mode, a key of the debugger the editor has nothing on is the debugger's:
        Alt-F5, Ctrl-B, Ctrl-F8, Shift-F9; F5 stays Copy */
