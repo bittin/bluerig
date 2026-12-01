@@ -126,7 +126,7 @@ bluerig = executable('bluerig',
   c_args: src_c_args,
   dependencies: libinternal_dep,
   implicit_include_directories: false,
-  link_whole: [libforplugins, libmctree],
+  link_whole: [libforplugins, libmctree, libmcwidgets],
   # the runtime plugins call back into the program
   export_dynamic: have_gmodule,
   install: true,

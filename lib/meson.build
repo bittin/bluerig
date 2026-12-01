@@ -123,4 +123,12 @@ libmctree = static_library('mctree',
   dependencies: [glib_dep],
 )
 
-libmc_dep = declare_dependency(link_with: [libmc, libmctree], dependencies: libmc_deps)
+# The widgets the plugins alone use, the tabs of the REST client for one: linked whole by the
+# program too, or a module calling them would not load
+libmcwidgets = static_library('mcwidgets',
+  'widget/tabset.c',
+  dependencies: libmc_deps,
+)
+
+libmc_dep = declare_dependency(link_with: [libmc, libmctree, libmcwidgets],
+                               dependencies: libmc_deps)
