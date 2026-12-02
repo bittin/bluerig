@@ -440,6 +440,20 @@ test_repository (void)
     g_assert_nonnull (error);
     g_clear_error (&error);
 
+    // signed by commit.gpgSign: a gpg that fails to sign, no commit made and HEAD where it was
+    head = git ("rev-parse", "HEAD", NULL);
+    g_free (git ("config", "commit.gpgSign", "true", NULL));
+    g_free (git ("config", "gpg.program", "false", NULL));
+    g_assert_false (git_reword (top, head, "unsigned\n", NULL, &error));
+    g_assert_nonnull (error);
+    g_clear_error (&error);
+    log = git ("rev-parse", "HEAD", NULL);
+    g_assert_cmpstr (log, ==, head);
+    g_free (log);
+    g_free (head);
+    g_free (git ("config", "--unset", "commit.gpgSign", NULL));
+    g_free (git ("config", "--unset", "gpg.program", NULL));
+
     git_branch_clear (&branch);
     g_ptr_array_free (staged, TRUE);
     g_ptr_array_free (unstaged, TRUE);

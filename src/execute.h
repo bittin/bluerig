@@ -37,6 +37,7 @@ gboolean execute_suspend (const gchar *event_group_name, const gchar *event_name
                           gpointer init_data, gpointer data);
 
 void pre_exec (void);
+void post_exec (void);
 
 /*** inline functions ****************************************************************************/
 

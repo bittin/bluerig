@@ -51,6 +51,9 @@
 
 /*** file scope variables ************************************************************************/
 
+/* git given the terminal, the editor on the shell screen meanwhile: gpg or ssh may ask there */
+static gboolean git_on_terminal = FALSE;
+
 /*** file scope functions ************************************************************************/
 /* --------------------------------------------------------------------------------------------- */
 
@@ -89,6 +92,11 @@ git_environment (const char *const *extra)
     env = g_environ_setenv (env, "GIT_EDITOR", "true", TRUE);
     env = g_environ_setenv (env, "GIT_SEQUENCE_EDITOR", "true", TRUE);
     env = g_environ_setenv (env, "GIT_PAGER", "cat", TRUE);
+    // pinentry opens the terminal GPG_TTY names: ours when git has it, else none
+    if (git_on_terminal && isatty (STDIN_FILENO) && ttyname (STDIN_FILENO) != NULL)
+        env = g_environ_setenv (env, "GPG_TTY", ttyname (STDIN_FILENO), TRUE);
+    else
+        env = g_environ_unsetenv (env, "GPG_TTY");
     for (; extra != NULL && *extra != NULL; extra++)
     {
         const char *eq = strchr (*extra, '=');
@@ -289,7 +297,7 @@ git_raw_message (const char *root, const char *sha, GError **error)
 /* A commit of the tree of @sha on @parents (strings), with its author and @message; its sha */
 static char *
 git_commit_again (const char *root, const char *gitdir, const char *sha, GPtrArray *parents,
-                  const char *message, GError **error)
+                  const char *message, gboolean sign, GError **error)
 {
     char *env[4] = { NULL, NULL, NULL, NULL };
     char *tree = g_strconcat (sha, "^{tree}", (char *) NULL);
@@ -312,6 +320,9 @@ git_commit_again (const char *root, const char *gitdir, const char *sha, GPtrArr
     }
     g_ptr_array_add (args, (gpointer) "-F");
     g_ptr_array_add (args, file);
+    // git commit-tree does not sign by commit.gpgSign as git commit does
+    if (sign)
+        g_ptr_array_add (args, (gpointer) "-S");
     g_ptr_array_add (args, NULL);
     if (git_run (root, (const char *const *) args->pdata, (const char *const *) env, &o)
         && o.status == 0)
@@ -335,6 +346,17 @@ out:
     return made;
 }
 
+/* In the child: no terminal to ask on, ssh or sudo fail instead of waiting for an answer nobody
+   can type */
+static void
+git_child_no_tty (gpointer data)
+{
+    (void) data;
+    (void) setsid ();
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Run @argv in @cwd with @envp, what it prints in @output; FALSE when it could not start */
 static gboolean
 git_spawn (const char *cwd, char **argv, char **envp, git_output_t *output)
@@ -348,9 +370,11 @@ git_spawn (const char *cwd, char **argv, char **envp, git_output_t *output)
     output->err = g_string_new (NULL);
     output->status = -1;
 
-    started =
-        g_spawn_async_with_pipes (cwd, argv, envp, G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD,
-                                  NULL, NULL, &pid, NULL, &out_fd, &err_fd, NULL);
+    started = g_spawn_async_with_pipes (cwd, argv, envp,
+                                        G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD
+                                            | (git_on_terminal ? G_SPAWN_CHILD_INHERITS_STDIN : 0),
+                                        git_on_terminal ? NULL : git_child_no_tty, NULL, &pid, NULL,
+                                        &out_fd, &err_fd, NULL);
     if (!started)
         return FALSE;
 
@@ -602,6 +626,27 @@ git_run (const char *root, const char *const *args, const char *const *env, git_
     g_ptr_array_free (argv, TRUE);
     g_strfreev (envp);
     return started;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+void
+git_set_on_terminal (gboolean on)
+{
+    git_on_terminal = on;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+git_signs_commits (const char *root)
+{
+    char *value =
+        git_capture (root, NULL, "config", "--type=bool", "--get", "commit.gpgSign", (char *) NULL);
+    const gboolean signs = strcmp (g_strstrip (value), "true") == 0;
+
+    g_free (value);
+    return signs;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1739,10 +1784,13 @@ git_reword (const char *root, const char *sha, const char *message, char **new_h
     GPtrArray *parents = g_ptr_array_new_with_free_func (g_free);
     char *made = NULL;
     gboolean ok = FALSE;
+    gboolean sign;
     char **l;
 
     head = git_line (root, head_args);
     gitdir = git_dir (root);
+    // signed as git commit would: commit.gpgSign
+    sign = git_signs_commits (root);
     self = git_line (root, self_args);
     if (head == NULL || gitdir == NULL || self == NULL)
     {
@@ -1783,7 +1831,7 @@ git_reword (const char *root, const char *sha, const char *message, char **new_h
                 g_ptr_array_add (parents, g_strdup (*q));
         g_strfreev (p);
     }
-    made = git_commit_again (root, gitdir, sha, parents, message, error);
+    made = git_commit_again (root, gitdir, sha, parents, message, sign, error);
 
     // the ones after it, each on the one made before
     for (l = lines; made != NULL && *l != NULL; l++)
@@ -1797,7 +1845,8 @@ git_reword (const char *root, const char *sha, const char *message, char **new_h
         raw = git_raw_message (root, p[0], error);
         g_ptr_array_set_size (parents, 0);
         g_ptr_array_add (parents, made);
-        made = raw != NULL ? git_commit_again (root, gitdir, p[0], parents, raw, error) : NULL;
+        made =
+            raw != NULL ? git_commit_again (root, gitdir, p[0], parents, raw, sign, error) : NULL;
         g_free (raw);
         g_strfreev (p);
     }

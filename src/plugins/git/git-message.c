@@ -37,6 +37,7 @@
 
 #include "src/editor/edit-impl.h"
 #include "src/editor/editwidget.h"
+#include "src/execute.h"  // pre_exec(), post_exec()
 
 #include "git-private.h"
 
@@ -94,6 +95,33 @@ git_head_now (const char *root)
     g_free (ref);
     g_free (sha);
     return head;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* A commit signed in @root: gpg (or ssh) may ask for the passphrase, on the terminal it is given,
+   the editor on the shell screen meanwhile.  TRUE when the terminal was given */
+
+static gboolean
+git_sign_begin (const char *root)
+{
+    if (!git_signs_commits (root))
+        return FALSE;
+    pre_exec ();
+    printf ("%s\n", _ ("git: signing the commit..."));
+    fflush (stdout);
+    git_set_on_terminal (TRUE);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+git_sign_end (gboolean given)
+{
+    if (!given)
+        return;
+    git_set_on_terminal (FALSE);
+    post_exec ();
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -488,8 +516,10 @@ git_message_saved (git_t *git, void *edit)
     if (git->msg_mode == GIT_MSG_REWORD)
     {
         GError *error = NULL;
+        const gboolean given = git_sign_begin (git->msg_root);
 
         ok = git_reword (git->msg_root, git->msg_sha, message, NULL, &error);
+        git_sign_end (given);
         if (!ok)
         {
             git->host->message (git->host, D_ERROR, _ ("Reword"), error->message);
@@ -526,10 +556,12 @@ git_message_saved (git_t *git, void *edit)
         const char *amend_args[] = { "commit", "--amend",     "--cleanup=strip",
                                      "-F",     git->msg_file, NULL };
         git_output_t o;
+        const gboolean given = git_sign_begin (git->msg_root);
 
         ok = git_run (git->msg_root, git->msg_mode == GIT_MSG_AMEND ? amend_args : commit_args,
                       NULL, &o)
             && o.status == 0;
+        git_sign_end (given);
         if (!ok)
         {
             char *why = git_output_error (&o);
