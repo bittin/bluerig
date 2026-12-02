@@ -209,6 +209,16 @@ pre_exec (void)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+/** The terminal back to the editor after pre_exec (), the screen drawn again */
+
+void
+post_exec (void)
+{
+    edition_post_exec ();
+    do_refresh ();
+}
+
+/* --------------------------------------------------------------------------------------------- */
 /* Executes a command */
 
 void
