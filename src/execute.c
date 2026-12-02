@@ -209,8 +209,6 @@ pre_exec (void)
 }
 
 /* --------------------------------------------------------------------------------------------- */
-/** The terminal back to the editor after pre_exec (), the screen drawn again */
-
 void
 post_exec (void)
 {

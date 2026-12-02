@@ -98,8 +98,7 @@ git_head_now (const char *root)
 }
 
 /* --------------------------------------------------------------------------------------------- */
-/* A commit signed in @root: gpg (or ssh) may ask for the passphrase, on the terminal it is given,
-   the editor on the shell screen meanwhile.  TRUE when the terminal was given */
+/* Hand the terminal to the signer for passphrase prompts. */
 
 static gboolean
 git_sign_begin (const char *root)

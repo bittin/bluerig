@@ -100,8 +100,7 @@ typedef struct
 
 /*** declarations of public functions ************************************************************/
 
-/* The git run after it has the terminal of the editor (TRUE) or none: run it between pre_exec ()
-   and post_exec () */
+/* Enable only between pre_exec () and post_exec (). */
 void git_set_on_terminal (gboolean on);
 /* Whether git commit signs in @root: commit.gpgSign */
 gboolean git_signs_commits (const char *root);

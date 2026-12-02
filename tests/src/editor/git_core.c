@@ -440,7 +440,7 @@ test_repository (void)
     g_assert_nonnull (error);
     g_clear_error (&error);
 
-    // signed by commit.gpgSign: a gpg that fails to sign, no commit made and HEAD where it was
+    // Reword must honor commit.gpgSign.
     head = git ("rev-parse", "HEAD", NULL);
     g_free (git ("config", "commit.gpgSign", "true", NULL));
     g_free (git ("config", "gpg.program", "false", NULL));
