@@ -51,7 +51,6 @@
 
 /*** file scope variables ************************************************************************/
 
-/* git given the terminal, the editor on the shell screen meanwhile: gpg or ssh may ask there */
 static gboolean git_on_terminal = FALSE;
 
 /*** file scope functions ************************************************************************/
@@ -92,7 +91,7 @@ git_environment (const char *const *extra)
     env = g_environ_setenv (env, "GIT_EDITOR", "true", TRUE);
     env = g_environ_setenv (env, "GIT_SEQUENCE_EDITOR", "true", TRUE);
     env = g_environ_setenv (env, "GIT_PAGER", "cat", TRUE);
-    // pinentry opens the terminal GPG_TTY names: ours when git has it, else none
+    // Pinentry uses GPG_TTY to locate the terminal.
     if (git_on_terminal && isatty (STDIN_FILENO) && ttyname (STDIN_FILENO) != NULL)
         env = g_environ_setenv (env, "GPG_TTY", ttyname (STDIN_FILENO), TRUE);
     else
@@ -320,7 +319,7 @@ git_commit_again (const char *root, const char *gitdir, const char *sha, GPtrArr
     }
     g_ptr_array_add (args, (gpointer) "-F");
     g_ptr_array_add (args, file);
-    // git commit-tree does not sign by commit.gpgSign as git commit does
+    // git commit-tree ignores commit.gpgSign.
     if (sign)
         g_ptr_array_add (args, (gpointer) "-S");
     g_ptr_array_add (args, NULL);
@@ -346,8 +345,7 @@ out:
     return made;
 }
 
-/* In the child: no terminal to ask on, ssh or sudo fail instead of waiting for an answer nobody
-   can type */
+/* Keep noninteractive Git commands from prompting on the editor's terminal. */
 static void
 git_child_no_tty (gpointer data)
 {
@@ -1789,7 +1787,6 @@ git_reword (const char *root, const char *sha, const char *message, char **new_h
 
     head = git_line (root, head_args);
     gitdir = git_dir (root);
-    // signed as git commit would: commit.gpgSign
     sign = git_signs_commits (root);
     self = git_line (root, self_args);
     if (head == NULL || gitdir == NULL || self == NULL)
