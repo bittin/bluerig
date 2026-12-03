@@ -143,3 +143,21 @@ test('filechooser_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# Lua in the editor: the scripts run through the host, and listed in Manage plugins
+if lua.found()
+  test('lua_window',
+    executable('lua_window', 'lua_window.c',
+      c_args: [screen_editor_c_args,
+        '-DTEST_LUA_RUNTIME_DIR="@0@"'.format(meson.project_build_root() / 'src' / 'plugins' / 'lua'),
+        '-DTEST_LUA_SCRIPTS_DIR="@0@"'.format(
+          meson.project_source_root() / 'src' / 'plugins' / 'lua' / 'scripts'),
+        '-DTEST_LUA_MODULES_DIR="@0@"'.format(
+          meson.project_source_root() / 'src' / 'plugins' / 'lua' / 'lib'),
+        '-DTEST_LUA_FIXTURES_DIR="@0@"'.format(meson.current_source_dir() / 'lua'),
+      ],
+      dependencies: [test_src_deps, terminal_dep]),
+    workdir: meson.current_build_dir(),
+    suite: 'screen',
+    timeout: 60)
+endif
