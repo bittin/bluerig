@@ -143,6 +143,129 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* a text with a byte that is no UTF-8 before what is looked for */
+START_TEST (test_invalid_utf8)
+{
+    gsize len = 0;
+    mc_search_t *s = found ("b+", MC_SEARCH_T_REGEX,
+                            "a\xff"
+                            "bb\n",
+                            &len);
+
+    ck_assert_ptr_nonnull (s);
+    ck_assert_int_eq (s->normal_offset, 2);
+    ck_assert_int_eq (len, 2);
+    mc_search_free (s);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* where the groups begin and end; none for a normal search or no search */
+START_TEST (test_group_positions)
+{
+    gsize len = 0;
+    mc_search_t *s = found ("(\\d+)-(\\d+)", MC_SEARCH_T_REGEX, "x 12-345", &len);
+
+    ck_assert_ptr_nonnull (s);
+    ck_assert_int_eq (mc_search_getstart_result_by_num (s, 0), 2);
+    ck_assert_int_eq (mc_search_getend_result_by_num (s, 0), 8);
+    ck_assert_int_eq (mc_search_getstart_result_by_num (s, 2), 5);
+    ck_assert_int_eq (mc_search_getend_result_by_num (s, 2), 8);
+    mc_search_free (s);
+
+    s = found ("12", MC_SEARCH_T_NORMAL, "x 12", &len);
+    ck_assert_int_eq (mc_search_getstart_result_by_num (s, 0), 0);
+    ck_assert_int_eq (mc_search_getend_result_by_num (s, 0), 0);
+    mc_search_free (s);
+    ck_assert_int_eq (mc_search_getstart_result_by_num (NULL, 0), 0);
+    ck_assert_int_eq (mc_search_getend_result_by_num (NULL, 0), 0);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* a regex of any case, with characters by their codes and a class in it */
+START_TEST (test_case_insensitive)
+{
+    mc_search_t *s = mc_search_new ("a\\x41\\x{42}[c]d", "UTF-8");
+    gsize len = 0;
+
+    s->search_type = MC_SEARCH_T_REGEX;
+    s->is_case_sensitive = FALSE;
+    ck_assert (mc_search_run (s, "-- AaBcD --", 0, 11, &len));
+    ck_assert_int_eq (s->normal_offset, 3);
+    ck_assert_int_eq (len, 5);
+    mc_search_free (s);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the characters of a text given by a function: # skipped, the end an abort */
+static mc_search_cbret_t
+text_char (const void *user_data, off_t offset, int *c)
+{
+    const char *text = (const char *) user_data;
+
+    if (offset >= (off_t) strlen (text))
+        return MC_SEARCH_CB_ABORT;
+    *c = (unsigned char) text[offset];
+    return *c == '#' ? MC_SEARCH_CB_SKIP : MC_SEARCH_CB_OK;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static mc_search_cbret_t
+update_abort (const void *user_data, off_t offset)
+{
+    (void) user_data;
+    (void) offset;
+    return MC_SEARCH_CB_ABORT;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* a text read by a function; a search stopped by the function of the progress; a regex that does
+   not compile; nothing found; the kind of line a regex asks for */
+START_TEST (test_run_regex)
+{
+    const char *text = "one\nt#wo\n";
+    mc_search_t *s = mc_search_new ("tw", "UTF-8");
+    gsize len = 0;
+
+    s->search_type = MC_SEARCH_T_REGEX;
+    s->search_fn = text_char;
+    ck_assert (mc_search_run (s, text, 0, 9, &len));
+    ck_assert_int_eq (s->start_buffer, 4);
+    mc_search_free (s);
+
+    s = mc_search_new ("zz", "UTF-8");
+    s->search_type = MC_SEARCH_T_REGEX;
+    s->update_fn = update_abort;
+    ck_assert (!mc_search_run (s, text, 0, 9, &len));
+    ck_assert_int_eq (s->error, MC_SEARCH_E_ABORT);
+    mc_search_free (s);
+
+    s = mc_search_new ("(", "UTF-8");
+    s->search_type = MC_SEARCH_T_REGEX;
+    ck_assert (!mc_search_run (s, text, 0, 9, &len));
+    ck_assert_int_eq (s->error, MC_SEARCH_E_REGEX_COMPILE);
+    mc_search_free (s);
+
+    ck_assert_ptr_null (found ("zz", MC_SEARCH_T_REGEX, text, &len));
+
+    s = mc_search_new ("^a$", "UTF-8");
+    s->search_type = MC_SEARCH_T_REGEX;
+    ck_assert_int_eq (mc_search_get_line_type (s), MC_SEARCH_LINE_ENTIRE);
+    s->search_type = MC_SEARCH_T_NORMAL;
+    ck_assert_int_eq (mc_search_get_line_type (s), MC_SEARCH_LINE_NONE);
+    mc_search_free (s);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -153,6 +276,10 @@ main (void)
 
     mctest_add_parameterized_test (tc_core, test_replace, replace_ds);
     tcase_add_test (tc_core, test_replace_errors);
+    tcase_add_test (tc_core, test_invalid_utf8);
+    tcase_add_test (tc_core, test_group_positions);
+    tcase_add_test (tc_core, test_case_insensitive);
+    tcase_add_test (tc_core, test_run_regex);
 
     return mctest_run_all (tc_core);
 }
