@@ -107,3 +107,12 @@ test('help_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the dialogs of the menu Options: the keys, the plugins, the look
+test('options_window',
+  executable('options_window', 'options_window.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)

@@ -33,6 +33,8 @@
 #include "lib/widget.h"
 #include "lib/editor-plugin.h"
 #include "lib/charsets.h"
+#include "lib/fileloc.h"
+#include "lib/mcconfig.h"
 
 #include "src/editor/edit.h"
 #include "src/editor/edit-impl.h"
@@ -338,6 +340,13 @@ editor_setup (const char *name)
     keymap_load (FALSE);
     // what main () answers: the help, the clipboard
     ck_assert (events_init (NULL));
+    // the ini of the user, as load_setup () opens it: the settings of the plugins kept there
+    {
+        char *ini = mc_config_get_full_path (MC_CONFIG_FILE);
+
+        mc_global.main_config = mc_config_init (ini, FALSE);
+        g_free (ini);
+    }
     screen_open (SCREEN_ROWS, SCREEN_COLS);
     signal (SIGALRM, hung);
     alarm (20);
@@ -375,6 +384,8 @@ editor_teardown (void)
     }
     screen_close ();
     (void) events_deinit (NULL);
+    mc_config_deinit (mc_global.main_config);
+    mc_global.main_config = NULL;
     keymap_free ();
     free_codepages_list ();
     g_array_free (macros_list, TRUE);
