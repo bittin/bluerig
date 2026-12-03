@@ -125,3 +125,12 @@ test('history_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the user menu of the editor: the commands of the user run in the shell
+test('usermenu_window',
+  executable('usermenu_window', 'usermenu_window.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
