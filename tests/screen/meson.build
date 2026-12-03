@@ -59,3 +59,14 @@ test('build_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the terminal of the editor, the shell on a pty of its own in a window; the terminal, a module in
+# bluerig, built in
+test('terminal_window',
+  executable('terminal_window', 'terminal_window.c',
+    '../../src/plugins/terminal/terminal.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, libmcterm_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
