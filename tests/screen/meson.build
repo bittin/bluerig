@@ -88,3 +88,12 @@ test('spell_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the ctags of a project, bluerig -D, where there is a ctags to index it
+test('ctags_window',
+  executable('ctags_window', 'ctags_window.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
