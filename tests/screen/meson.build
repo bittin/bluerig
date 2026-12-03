@@ -188,3 +188,12 @@ test('editor_mouse',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the dialogs of the editor: macros, repeat, options, syntax, search and replace, layouts
+test('editor_dialogs',
+  executable('editor_dialogs', 'editor_dialogs.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
