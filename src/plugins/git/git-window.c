@@ -69,6 +69,7 @@
 static GBytes *git_comparison_blob (git_t *git, const char *revision, const char *path,
                                     gboolean filters);
 static GBytes *git_comparison_disk (git_t *git, const char *path);
+static void git_editors_reload (git_t *git, const char *full_path);
 static gboolean git_diff_set_aside (git_window_t *win);
 
 /*** file scope variables ************************************************************************/
@@ -1341,6 +1342,13 @@ git_discard (git_window_t *win)
     {
         (void) git_do (git, _ ("Discard"), "checkout", "-q", "--", path, (char *) NULL);
     }
+    if (ok && code != '?' && code != 'A')
+    {
+        char *file = g_build_filename (git->root, path, (char *) NULL);
+
+        git_editors_reload (git, file);
+        g_free (file);
+    }
     g_free (path);
     if (!ok)
         return;
@@ -1739,6 +1747,37 @@ git_editor_has_edits (git_t *git, const char *full_path)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+/* @full_path written here: the editors that have it open without edits read it again, at the
+   same line; one with edits keeps them */
+
+static void
+git_editors_reload (git_t *git, const char *full_path)
+{
+    GList *item;
+
+    for (item = GROUP (git->host->host_data)->widgets; item != NULL; item = item->next)
+        if (edit_widget_is_editor (item->data))
+        {
+            WEdit *edit = (WEdit *) item->data;
+            char *path = git->host->get_current_file (git->host, item->data);
+
+            if (edit->modified == 0 && g_strcmp0 (path, full_path) == 0)
+            {
+                const long line = edit->buffer.curs_line;
+                edit_arg_t arg;
+
+                edit_arg_init (&arg, path, 0);
+                if (edit_reload_line (edit, &arg))
+                {
+                    edit_move_to_line (edit, line);
+                    widget_draw (WIDGET (edit));
+                }
+            }
+            g_free (path);
+        }
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 static gboolean
 git_merge_unchanged (git_window_t *win, const char *full_path)
@@ -1799,6 +1838,7 @@ git_merge_save (git_window_t *win)
 
         if (g_file_set_contents (path, text != NULL ? text : "", (gssize) len, &error))
         {
+            git_editors_reload (git, path);
             GVariant *saved = git->host->service_call (
                 git->host, "diffviewer", "saved",
                 g_variant_new_parsed ("{'id': <%t>}", win->comparison), NULL);
@@ -2012,7 +2052,9 @@ git_diff_take (git_window_t *win, gboolean stage)
             GError *error = NULL;
 
             ok = git_write_replace (file, data != NULL ? data : "", len, &error);
-            if (!ok)
+            if (ok)
+                git_editors_reload (git, file);
+            else
             {
                 git->host->message (git->host, D_ERROR, _ ("Copy"), error->message);
                 g_error_free (error);
