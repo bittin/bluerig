@@ -7,6 +7,13 @@ To compile and run the tests, do 'meson test -C build'.  One suite of
 them runs with --suite, e.g. 'meson test -C build --suite src/editor',
 and one test by its name, e.g. 'meson test -C build edit_fold'.
 
+The screen tests, in tests/screen (suite screen), draw the widgets and the
+windows of bluerig on the virtual screen of S-Lang, on a pseudo-terminal of
+the test, and drive them with the keys of the user; tests/screen/screen.h
+reads the screen back and types keys for the dialogs that read the terminal.
+They are built when bluerig is, with S-Lang (-Dscreen=slang) and its
+terminal plugin.
+
 IMPORTANT: To compile the tests, you need to have the "Check" unit
 testing framework[1] installed.[2] If you have it installed, you will see
 "Unit tests: YES" in the summary of "meson setup"; if you don't see this,

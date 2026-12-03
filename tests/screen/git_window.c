@@ -20,7 +20,7 @@
    along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#define TEST_SUITE_NAME "/src/plugins/git"
+#define TEST_SUITE_NAME "/screen/git"
 
 #include "tests/mctest.h"
 
@@ -37,7 +37,7 @@
 #include "src/editor/edit-impl.h"
 #include "src/setup.h"
 
-#include "tests/screen.h"
+#include "tests/screen/screen.h"
 
 /* --------------------------------------------------------------------------------------------- */
 

@@ -22,8 +22,8 @@
    along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef MC__TESTS_SCREEN_H
-#define MC__TESTS_SCREEN_H
+#ifndef MC__TESTS_SCREEN_SCREEN_H
+#define MC__TESTS_SCREEN_SCREEN_H
 
 #include <errno.h>
 #include <fcntl.h>
@@ -275,4 +275,4 @@ screen_color (int row, int col)
 
 /* --------------------------------------------------------------------------------------------- */
 
-#endif /* MC__TESTS_SCREEN_H */
+#endif /* MC__TESTS_SCREEN_SCREEN_H */

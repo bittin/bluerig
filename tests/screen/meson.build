@@ -1,0 +1,38 @@
+# Screen tests: the widgets and the windows of bluerig drawn on the virtual screen of S-Lang, on
+# a pseudo-terminal of the test, and driven by the keys of the user (tests/screen/screen.h)
+if get_option('screen') != 'slang' or not have_terminal
+  subdir_done()
+endif
+
+screen_c_args = test_c_args + [
+  '-DTEST_SKIN_DIR="@0@"'.format(meson.project_source_root() / 'misc' / 'skins'),
+]
+
+foreach name : ['screen_dialog', 'screen_widgets']
+  test(name,
+    executable(name, name + '.c',
+      c_args: screen_c_args,
+      dependencies: [test_src_deps, terminal_dep]),
+    workdir: meson.current_build_dir(),
+    suite: 'screen')
+endforeach
+
+# the window Git on the screen of the editor, in a work tree of the test; the diffviewer, a module
+# in bluerig, built in
+test('git_window',
+  executable('git_window', 'git_window.c',
+    '../../src/plugins/diffviewer/diffviewer.c',
+    '../../src/plugins/diffviewer/align3.c',
+    '../../src/plugins/diffviewer/compare.c',
+    '../../src/plugins/diffviewer/search.c',
+    '../../src/plugins/diffviewer/syntax.c',
+    '../../src/plugins/diffviewer/text-lines.c',
+    '../../src/plugins/diffviewer/ydiff.c',
+    c_args: screen_c_args + [
+      '-DTEST_SHARE_DIR="@0@"'.format(meson.project_source_root() / 'tests' / 'src' / 'fixtures'),
+      '-DTEST_MISC_DIR="@0@"'.format(meson.project_source_root() / 'misc'),
+    ],
+    dependencies: [test_src_deps, terminal_dep, xdiff_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)

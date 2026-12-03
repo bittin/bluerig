@@ -14,3 +14,4 @@ endif
 
 subdir('lib')
 subdir('src')
+subdir('screen')
