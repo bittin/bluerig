@@ -10,7 +10,9 @@ and one test by its name, e.g. 'meson test -C build edit_fold'.
 The screen tests, in tests/screen (suite screen), draw the widgets and the
 windows of bluerig on the virtual screen of S-Lang, on a pseudo-terminal of
 the test, and drive them with the keys of the user; tests/screen/screen.h
-reads the screen back and types keys for the dialogs that read the terminal.
+reads the screen back and types keys for the dialogs that read the terminal;
+tests/screen/editor.h makes the editor with its plugins as bluerig does, in a
+home of the test.
 They are built when bluerig is, with S-Lang (-Dscreen=slang) and its
 terminal plugin.
 

@@ -24,61 +24,12 @@
 
 #include "tests/mctest.h"
 
-#include <signal.h>
-#include <stdlib.h>
-#include <unistd.h>
-#include <glib/gstdio.h>
-
-#include "lib/widget.h"
-#include "lib/editor-plugin.h"
-#include "lib/charsets.h"
-
-#include "src/editor/edit.h"
-#include "src/editor/edit-impl.h"
-#include "src/setup.h"
-
-#include "tests/screen/screen.h"
+#include "tests/screen/editor.h"
 
 /* --------------------------------------------------------------------------------------------- */
-
-#define SCREEN_ROWS 30
-#define SCREEN_COLS 100
-
-static void key (int k);
 
 /* the comparison of files, a module of its own in bluerig, built into the test */
 const mc_editor_plugin_t *mc_editor_plugin_register (void);
-
-static char *home = NULL;
-static char *top = NULL;
-static WDialog *dlg = NULL;
-
-/* --------------------------------------------------------------------------------------------- */
-
-static void
-screen_dump (void)
-{
-    int row;
-
-    for (row = 0; row < SCREEN_ROWS; row++)
-    {
-        char *line = screen_row (row);
-
-        fprintf (stderr, "%2d|%s\n", row, line);
-        g_free (line);
-    }
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-/* A dialog nobody answers waits for a key for ever: the screen it shows, and the end */
-static void
-hung (int sig)
-{
-    (void) sig;
-    fprintf (stderr, "the test hangs: the screen\n");
-    abort ();
-}
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -98,33 +49,6 @@ capture (const char *args)
 
 /* --------------------------------------------------------------------------------------------- */
 
-static void
-type (const char *text)
-{
-    for (; *text != '\0'; text++)
-        key ((unsigned char) *text);
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-static gboolean
-shown (const char *text)
-{
-    return screen_find (text, NULL, NULL);
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-/* @text on the screen; else the screen there is, to see why */
-#define ck_shown(text)                                                                             \
-    do                                                                                             \
-    {                                                                                              \
-        if (!shown (text))                                                                         \
-            screen_dump ();                                                                        \
-        ck_assert_msg (shown (text), "not on the screen: %s", (text));                             \
-    }                                                                                              \
-    while (0)
-
 #define ck_git(args, expected)                                                                     \
     do                                                                                             \
     {                                                                                              \
@@ -134,12 +58,6 @@ shown (const char *text)
         g_free (got);                                                                              \
     }                                                                                              \
     while (0)
-
-/* the keys of an xterm, as a dialog run by the window Git reads them from the terminal */
-#define T_F7    "\033[18~"
-#define T_F8    "\033[19~"
-#define T_F10   "\033[21~"
-#define T_ENTER "\r"
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -152,17 +70,6 @@ git (const char *args)
 
     ck_assert_msg (status == 0, "%s: %d", command, status);
     g_free (command);
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-static void
-put (const char *rel, const char *text)
-{
-    char *path = g_build_filename (top, rel, (char *) NULL);
-
-    ck_assert (g_file_set_contents (path, text, -1, NULL));
-    g_free (path);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -183,66 +90,16 @@ commit (const char *rel, const char *text, const char *message)
 
 /* --------------------------------------------------------------------------------------------- */
 
-static char *
-get (const char *rel)
-{
-    char *path = g_build_filename (top, rel, (char *) NULL);
-    char *text = NULL;
-
-    ck_assert (g_file_get_contents (path, &text, NULL, NULL));
-    g_free (path);
-    return text;
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-/* The calls the plugins asked for, as the editor makes them when it is idle */
-static void
-idle (void)
-{
-    int i;
-
-    for (i = 0; i < 100 && widget_get_state (WIDGET (dlg), WST_IDLE); i++)
-        send_message (dlg, NULL, MSG_IDLE, 0, NULL);
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-static void
-key (int k)
-{
-    dlg_process_event (dlg, k, NULL);
-    idle ();
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
+/* A work tree of one commit, its file changed since */
 static void
 setup (void)
 {
-    char *xdg;
-
-    // the settings of the user are not those of the test
-    home = g_dir_make_tmp ("git-window-XXXXXX", NULL);
-    ck_assert (home != NULL);
-    g_setenv ("HOME", home, TRUE);
-    xdg = g_build_filename (home, ".config", (char *) NULL);
-    g_setenv ("XDG_CONFIG_HOME", xdg, TRUE);
-    g_free (xdg);
-    xdg = g_build_filename (home, ".local", "share", (char *) NULL);
-    g_setenv ("XDG_DATA_HOME", xdg, TRUE);
-    g_free (xdg);
-    xdg = g_build_filename (home, ".cache", (char *) NULL);
-    g_setenv ("XDG_CACHE_HOME", xdg, TRUE);
-    g_free (xdg);
+    editor_setup ("repo");
     g_setenv ("GIT_CONFIG_NOSYSTEM", "1", TRUE);
     g_setenv ("GIT_AUTHOR_NAME", "Test", TRUE);
     g_setenv ("GIT_AUTHOR_EMAIL", "test@example.org", TRUE);
     g_setenv ("GIT_COMMITTER_NAME", "Test", TRUE);
     g_setenv ("GIT_COMMITTER_EMAIL", "test@example.org", TRUE);
-
-    top = g_build_filename (home, "repo", (char *) NULL);
-    ck_assert (g_mkdir (top, 0700) == 0);
     git ("init -q -b master");
     git ("config user.name Test");
     git ("config user.email test@example.org");
@@ -250,24 +107,6 @@ setup (void)
     git ("add a.txt");
     git ("commit -q -m first");
     put ("a.txt", "one\nTWO\n");
-
-    // what the settings of the program give the editor
-    edit_options.filesize_threshold = (char *) "64M";
-    // the colors of the text are not what is checked: no file of the rules of the syntax
-    edit_options.syntax_highlighting = FALSE;
-    // the text in UTF-8, as on the terminal of the test
-    mc_global.sysconfig_dir = (char *) TEST_SHARE_DIR;
-    // the files of bluerig there: git-menu.ini
-    mc_global.share_data_dir = (char *) TEST_MISC_DIR;
-    load_codepages_list ();
-    mc_global.source_codepage = mc_global.display_codepage = get_codepage_index ("UTF-8");
-    // a file is saved without a question
-    edit_options.confirm_save = FALSE;
-    // what main () makes: no macros of the user
-    macros_list = g_array_new (TRUE, FALSE, sizeof (macros_t));
-    screen_open (SCREEN_ROWS, SCREEN_COLS);
-    signal (SIGALRM, hung);
-    alarm (20);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -281,9 +120,7 @@ start (const char *open, const char *commit)
     if (commit != NULL)
         edit_set_startup_option ("git-commit", commit);
     (void) mc_editor_plugin_add (mc_editor_plugin_register ());
-    dlg = edit_dialog_new ();
-    dlg_init (dlg);
-    idle ();
+    editor_start ();
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -300,19 +137,7 @@ setup_status (void)
 static void
 teardown (void)
 {
-    alarm (0);
-    if (dlg != NULL)
-    {
-        dlg_run_done (dlg);
-        widget_destroy (WIDGET (dlg));
-        dlg = NULL;
-    }
-    screen_close ();
-    free_codepages_list ();
-    g_array_free (macros_list, TRUE);
-    macros_list = NULL;
-    g_free (top);
-    g_free (home);
+    editor_teardown ();
 }
 
 /* --------------------------------------------------------------------------------------------- */

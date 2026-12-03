@@ -8,6 +8,11 @@ screen_c_args = test_c_args + [
   '-DTEST_SKIN_DIR="@0@"'.format(meson.project_source_root() / 'misc' / 'skins'),
 ]
 
+screen_editor_c_args = screen_c_args + [
+  '-DTEST_SHARE_DIR="@0@"'.format(meson.project_source_root() / 'tests' / 'src' / 'fixtures'),
+  '-DTEST_MISC_DIR="@0@"'.format(meson.project_source_root() / 'misc'),
+]
+
 foreach name : ['screen_dialog', 'screen_widgets']
   test(name,
     executable(name, name + '.c',
@@ -28,10 +33,7 @@ test('git_window',
     '../../src/plugins/diffviewer/syntax.c',
     '../../src/plugins/diffviewer/text-lines.c',
     '../../src/plugins/diffviewer/ydiff.c',
-    c_args: screen_c_args + [
-      '-DTEST_SHARE_DIR="@0@"'.format(meson.project_source_root() / 'tests' / 'src' / 'fixtures'),
-      '-DTEST_MISC_DIR="@0@"'.format(meson.project_source_root() / 'misc'),
-    ],
+    c_args: screen_editor_c_args,
     dependencies: [test_src_deps, terminal_dep, xdiff_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
