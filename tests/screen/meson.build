@@ -97,3 +97,13 @@ test('ctags_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the help, the man page and the screens of the help made into one file as bluerig installs it
+test('help_window',
+  executable('help_window', 'help_window.c',
+    c_args: [screen_editor_c_args,
+      '-DTEST_SOURCE_DIR="@0@"'.format(meson.project_source_root())],
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)

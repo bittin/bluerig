@@ -36,6 +36,7 @@
 
 #include "src/editor/edit.h"
 #include "src/editor/edit-impl.h"
+#include "src/events_init.h"
 #include "src/keymap.h"
 #include "src/setup.h"
 
@@ -335,6 +336,8 @@ editor_setup (const char *name)
     macros_list = g_array_new (TRUE, FALSE, sizeof (macros_t));
     // the keys bluerig has when the user changed none
     keymap_load (FALSE);
+    // what main () answers: the help, the clipboard
+    ck_assert (events_init (NULL));
     screen_open (SCREEN_ROWS, SCREEN_COLS);
     signal (SIGALRM, hung);
     alarm (20);
@@ -371,6 +374,7 @@ editor_teardown (void)
         dlg = NULL;
     }
     screen_close ();
+    (void) events_deinit (NULL);
     keymap_free ();
     free_codepages_list ();
     g_array_free (macros_list, TRUE);
