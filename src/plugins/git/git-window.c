@@ -1033,7 +1033,9 @@ git_window_buttonbar (git_window_t *win)
         buttonbar_set_label_command (bb, 2, _ ("Commit"), KEY_F (2), w);
         buttonbar_set_label_command (bb, 3, _ ("Amend"), KEY_F (3), w);
         buttonbar_set_label_command (bb, 4, _ ("Edit"), KEY_F (4), w);
-        buttonbar_set_label_command (bb, 8, _ ("Discard"), KEY_F (8), w);
+        // F8 discards only what is not staged
+        if (win->list == GIT_LIST_UNSTAGED)
+            buttonbar_set_label_command (bb, 8, _ ("Discard"), KEY_F (8), w);
     }
     else
         buttonbar_set_label_command (bb, 4, _ ("Reword"), KEY_F (4), w);
