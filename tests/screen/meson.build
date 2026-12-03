@@ -134,3 +134,12 @@ test('usermenu_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the dialog that picks a file or a directory
+test('filechooser_window',
+  executable('filechooser_window', 'filechooser_window.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
