@@ -117,6 +117,8 @@ extern char *edit_fold_close_char;
 
 gboolean edit_add_window (WDialog *h, const WRect *r, const edit_arg_t *arg);
 WEdit *edit_find_editor (const WDialog *h);
+/* the screen of the editor with its plugins, not run: edit_files () and the tests */
+WDialog *edit_dialog_new (void);
 gboolean edit_widget_is_editor (const Widget *w);
 void edit_set_buttonbar (WEdit *edit, WButtonBar *bb);
 void edit_plugins_tell_saved (WEdit *edit, gboolean save_as);

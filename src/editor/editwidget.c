@@ -3487,15 +3487,16 @@ edit_file_at_line (const char *file_name, long start_line)
 
 /* --------------------------------------------------------------------------------------------- */
 
-gboolean
-edit_files (const GList *files)
+/* The screen of the editor without a file: its menu, its bar of keys, the plugins registered
+   by then started on it.  The modules are loaded by the caller, before. */
+
+WDialog *
+edit_dialog_new (void)
 {
     WDialog *edit_dlg;
     WGroup *g;
     WMenuBar *menubar;
     Widget *w, *wd;
-    const GList *file;
-    gboolean ok = FALSE;
 
     // Create a new dialog and add it widgets to it
     edit_dlg = dlg_create (FALSE, 0, 0, 1, 1, WPOS_FULLSCREEN, FALSE, NULL, edit_dialog_callback,
@@ -3510,7 +3511,6 @@ edit_files (const GList *files)
     edit_dlg->get_title = edit_get_title;
 
     edit_register_builtin_plugins ();
-    mc_editor_plugins_load ();
 
     g = GROUP (edit_dlg);
 
@@ -3528,6 +3528,25 @@ edit_files (const GList *files)
 
     w = WIDGET (buttonbar_new ());
     group_add_widget_autopos (g, w, w->pos_flags, NULL);
+
+    return edit_dlg;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+edit_files (const GList *files)
+{
+    WDialog *edit_dlg;
+    Widget *wd;
+    const GList *file;
+    gboolean ok = FALSE;
+
+    // the modules before the dialog: it starts every plugin there is by then
+    edit_register_builtin_plugins ();
+    mc_editor_plugins_load ();
+    edit_dlg = edit_dialog_new ();
+    wd = WIDGET (edit_dlg);
 
     for (file = files; file != NULL; file = g_list_next (file))
     {
