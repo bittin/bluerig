@@ -21,6 +21,7 @@ lib_tests = {
   'utilunix__my_system_fork_child': 'utilunix__my_system-fork_child.c',
   'lib_small': 'lib_small.c',
   'util_misc': 'util_misc.c',
+  'shell': 'shell.c',
   'x_basename': 'x_basename.c',
 }
 
