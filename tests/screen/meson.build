@@ -179,3 +179,12 @@ test('edit_commands',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the mouse in the editor and the commands of its screen
+test('editor_mouse',
+  executable('editor_mouse', 'editor_mouse.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
