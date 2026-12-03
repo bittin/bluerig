@@ -13,7 +13,7 @@ screen_editor_c_args = screen_c_args + [
   '-DTEST_MISC_DIR="@0@"'.format(meson.project_source_root() / 'misc'),
 ]
 
-foreach name : ['screen_dialog', 'screen_widgets']
+foreach name : ['screen_dialog', 'screen_widgets', 'syntax_colors']
   test(name,
     executable(name, name + '.c',
       c_args: screen_c_args,
