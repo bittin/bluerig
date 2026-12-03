@@ -194,6 +194,18 @@ static const struct decode_ds
     { "\033[1;129:3D", -1 },                             // Left released with Num Lock
     { "\033[97;65;65u", 'A' },                           // a with Caps Lock: its text
     { "\033[97;69u", XCTRL ('a') },                      // Ctrl-A with Caps Lock
+    { "\033[1;1:2B", KEY_DOWN },                         // Down repeated
+    { "\033[1;1:2C", KEY_RIGHT },                        // Right repeated
+    { "\033[1;1:2H", KEY_HOME },                         // Home repeated
+    { "\033[1;1:2F", KEY_END },                          // End repeated
+    { "\033[1;17:2B", KEY_KITTY_EVENT },                 // Hyper-Down
+    { "\033[2;1:2~", KEY_IC },                           // Insert repeated
+    { "\033[5;1:2~", KEY_PPAGE },                        // PgUp repeated
+    { "\033[7;1:2~", KEY_HOME },                         // Home of the rxvt kind
+    { "\033[8;1:2~", KEY_END },                          // End of the rxvt kind
+    { "\033[17;1:2~", KEY_F (6) },                       // F6 repeated
+    { "\033[23;1:2~", KEY_F (11) },                      // F11 repeated
+    { "\033[99;1:2~", KEY_KITTY_EVENT },                 // no key of that number
 };
 
 START_PARAMETRIZED_TEST (test_kitty_decode, decode_ds)
@@ -679,6 +691,42 @@ static const struct win32_ds
     { "\033[190;52;46;1;2;1_", ALT ('.') },              // Alt-period, Latin layout
     { "\033[190;52;0;1;8;1_", XCTRL ('.') },             // Ctrl-period: no character
     { "\033[18;56;169;0;0;1_", 0xC2 },                   // Alt+0169: the character on Alt up
+    /* the punctuation of the US layout when the layout gives no character */
+    { "\033[186;39;0;1;2;1_", ALT (';') },
+    { "\033[187;13;0;1;2;1_", ALT ('=') },
+    { "\033[189;12;0;1;2;1_", ALT ('-') },
+    { "\033[191;53;0;1;2;1_", ALT ('/') },
+    { "\033[192;41;0;1;2;1_", ALT ('`') },
+    { "\033[219;26;0;1;2;1_", ALT ('[') },
+    { "\033[220;43;0;1;2;1_", ALT ('\\') },
+    { "\033[221;27;0;1;2;1_", ALT (']') },
+    { "\033[222;40;0;1;2;1_", ALT ('\'') },
+    /* the modifiers alone, by their generic and their own keys */
+    { "\033[16;54;0;1;16;1_", MCKEY_MODIFIERS },   // right Shift by its scan code
+    { "\033[16;42;0;1;16;1_", MCKEY_MODIFIERS },   // left Shift
+    { "\033[160;42;0;1;16;1_", MCKEY_MODIFIERS },  // VK_LSHIFT
+    { "\033[161;54;0;1;16;1_", MCKEY_MODIFIERS },  // VK_RSHIFT
+    { "\033[162;29;0;1;8;1_", MCKEY_MODIFIERS },   // VK_LCONTROL
+    { "\033[163;29;0;1;8;1_", MCKEY_MODIFIERS },   // VK_RCONTROL
+    { "\033[18;56;0;1;2;1_", MCKEY_MODIFIERS },    // left Alt
+    { "\033[18;56;0;1;258;1_", MCKEY_MODIFIERS },  // right Alt: an enhanced key
+    { "\033[164;56;0;1;2;1_", MCKEY_MODIFIERS },   // VK_LMENU
+    { "\033[165;56;0;1;2;1_", MCKEY_MODIFIERS },   // VK_RMENU
+    { "\033[91;91;0;1;0;1_", MCKEY_MODIFIERS },    // left Windows key
+    { "\033[92;92;0;1;0;1_", MCKEY_MODIFIERS },    // right Windows key
+    /* the locks: keys, but none of mc */
+    { "\033[20;58;0;1;0;1_", KEY_KITTY_EVENT },   // Caps Lock
+    { "\033[145;70;0;1;0;1_", KEY_KITTY_EVENT },  // Scroll Lock
+    { "\033[144;69;0;1;0;1_", KEY_KITTY_EVENT },  // Num Lock
+    /* the operators of the keypad */
+    { "\033[106;55;0;1;0;1_", '*' },
+    { "\033[107;78;0;1;0;1_", '+' },
+    { "\033[109;74;0;1;0;1_", '-' },
+    { "\033[110;83;0;1;0;1_", '.' },
+    { "\033[111;53;0;1;256;1_", '/' },
+    { "\033[106;55;0;1;16;1_", KEY_M_SHIFT | KEY_KP_MULTIPLY },
+    { "\033[109;74;0;1;16;1_", KEY_M_SHIFT | KEY_KP_SUBTRACT },
+    { "\033[65;30;97;1;128;1_", 'a' },  // a with Caps Lock
 };
 
 START_PARAMETRIZED_TEST (test_win32_decode, win32_ds)
@@ -1010,6 +1058,185 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* --------------------------------------------------------------------------------------------- */
+
+/* the event of the mouse that @seq reports, each one a first click */
+static int
+mouse_event (const char *seq, Gpm_Event *ev)
+{
+    xmouse_reset ();
+    memset (ev, 0, sizeof (*ev));
+    ev->x = -1;
+    feed (seq);
+    return tty_get_event (ev, FALSE, FALSE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the mouse of xterm, its bytes 32 on: the buttons, a release, a drag, the wheel, a motion; with
+   Shift; a second click */
+START_TEST (test_xterm_mouse)
+{
+    Gpm_Event ev;
+
+    kitty_keyboard_active = FALSE;
+    mouse_enabled = TRUE;
+    define_sequence (MCKEY_MOUSE, "\033[M", MCKEY_NOACTION);
+
+    ck_assert_int_eq (mouse_event ("\033[M *%", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.x, 10);
+    ck_assert_int_eq (ev.y, 5);
+    ck_assert_int_eq (ev.type, GPM_DOWN | GPM_SINGLE);
+    ck_assert_int_eq (ev.buttons, GPM_B_LEFT);
+
+    ck_assert_int_eq (mouse_event ("\033[M!*%", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.buttons, GPM_B_MIDDLE);
+    ck_assert_int_eq (mouse_event ("\033[M&*%", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.buttons, GPM_B_RIGHT);
+    ck_assert_int_eq (tty_mouse_modifiers (), KEY_M_SHIFT);
+    ck_assert_int_eq (mouse_event ("\033[M@*%", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.type, GPM_DRAG | GPM_SINGLE);
+    ck_assert_int_eq (ev.buttons, GPM_B_LEFT);
+    ck_assert_int_eq (mouse_event ("\033[M`*%", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.buttons, GPM_B_UP);
+    // a motion with no button (mode 1003, not asked for): no button in it
+    mouse_event ("\033[MC*%", &ev);
+    ck_assert_int_eq (ev.buttons, 0);
+    // a release with no button down: no event
+    ck_assert_int_eq (mouse_event ("\033[M#*%", &ev), EV_NONE);
+
+    // a click, let go, and a click again at once: a double click
+    xmouse_reset ();
+    feed ("\033[M *%\033[M#*%\033[M *%\033[M#*%");
+    ev.x = -1;
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_MOUSE);
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_MOUSE);
+    ck_assert_int_eq (ev.type, GPM_UP | GPM_SINGLE);
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_MOUSE);
+    ck_assert_int_eq (ev.type, GPM_DOWN | GPM_DOUBLE);
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_MOUSE);
+    ck_assert_int_eq (ev.type, GPM_UP | GPM_DOUBLE);
+    mouse_enabled = FALSE;
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the mouse of SGR 1006: in decimal, the release by 'm', the wheel sideways with Shift, Ctrl and
+   Alt kept; what is not a number is no event */
+START_TEST (test_sgr_mouse)
+{
+    Gpm_Event ev;
+
+    kitty_keyboard_active = FALSE;
+    mouse_enabled = TRUE;
+    define_sequence (MCKEY_EXTENDED_MOUSE, "\033[<", MCKEY_NOACTION);
+
+    ck_assert_int_eq (mouse_event ("\033[<0;12;300M", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.x, 12);
+    ck_assert_int_eq (ev.y, 300);
+    ck_assert_int_eq (ev.buttons, GPM_B_LEFT);
+    feed ("\033[<0;12;300m");
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_MOUSE);
+    ck_assert_int_eq (ev.type, GPM_UP | GPM_SINGLE);
+
+    ck_assert_int_eq (mouse_event ("\033[<64;5;5M", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.buttons, GPM_B_UP);
+    ck_assert_int_eq (mouse_event ("\033[<68;5;5M", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.buttons, GPM_B_WHEEL_LEFT);
+    ck_assert_int_eq (mouse_event ("\033[<69;5;5M", &ev), EV_MOUSE);
+    ck_assert_int_eq (ev.buttons, GPM_B_WHEEL_RIGHT);
+    ck_assert_int_eq (mouse_event ("\033[<24;1;1M", &ev), EV_MOUSE);
+    ck_assert_int_eq (tty_mouse_modifiers (), KEY_M_CTRL | KEY_M_ALT);
+
+    ck_assert_int_eq (mouse_event ("\033[<x", &ev), EV_NONE);
+    ck_assert_int_eq (mouse_event ("\033[<0;x", &ev), EV_NONE);
+    ck_assert_int_eq (mouse_event ("\033[<0;1;x", &ev), EV_NONE);
+    mouse_enabled = FALSE;
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the marks of a paste, when it is not taken as a block: no key, the paste on and off */
+START_TEST (test_paste_marks)
+{
+    Gpm_Event ev = { 0 };
+
+    kitty_keyboard_active = FALSE;
+    ev.x = -1;
+    feed ("\033[200~");
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_NONE);
+    ck_assert (bracketed_pasting_in_progress);
+    feed ("\033[201~");
+    ck_assert_int_eq (tty_get_event (&ev, FALSE, FALSE), EV_NONE);
+    ck_assert (!bracketed_pasting_in_progress);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Esc with a digit is an F key, with a space Esc; an answer of the terminal (OSC), ended by BEL
+   or ST, is no key; Esc ] with no number is Alt-] */
+START_TEST (test_esc_specials)
+{
+    kitty_keyboard_active = FALSE;
+    ck_assert_int_eq (decode ("\0331"), KEY_F (1));
+    ck_assert_int_eq (decode ("\033 "), ESC_CHAR);
+
+    feed ("\033]11;rgb:0/0/0\007a");
+    ck_assert_int_eq (get_key_code (1), -1);
+    ck_assert_int_eq (get_key_code (1), 'a');
+    feed ("\033]0;title\033\\b");
+    ck_assert_int_eq (get_key_code (1), -1);
+    ck_assert_int_eq (get_key_code (1), 'b');
+    feed ("\033]x");
+    ck_assert_int_eq (get_key_code (1), ALT (']'));
+    ck_assert_int_eq (get_key_code (1), 'x');
+
+    // a CSI that is no key: dropped, and the key after it read
+    feed ("\033[999za");
+    ck_assert_int_eq (get_key_code (1), 'a');
+    feed ("\033Oz");
+    ck_assert_int_eq (get_key_code (1), -1);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Esc alone, as the old Esc mode has it: once the time is over, without delay and with it */
+START_TEST (test_old_esc)
+{
+    kitty_keyboard_active = FALSE;
+    old_esc_mode = TRUE;
+    old_esc_mode_timeout = 1000;
+    feed ("\033");
+    ck_assert_int_eq (get_key_code (1), -1);
+    g_usleep (5000);
+    ck_assert_int_eq (get_key_code (1), ESC_CHAR);
+    feed ("\033");
+    ck_assert_int_eq (get_key_code (0), ESC_CHAR);
+    old_esc_mode = FALSE;
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* a sequence that is a key and the head of a longer one: alone it is its key, with the rest the
+   other; a shorter one after the longer is refused */
+START_TEST (test_prefix_key)
+{
+    kitty_keyboard_active = FALSE;
+    ck_assert (define_sequence (KEY_F (18), "\033[98", MCKEY_NOACTION));
+    ck_assert (define_sequence (KEY_F (19), "\033[98z", MCKEY_NOACTION));
+    ck_assert (!define_sequence (KEY_F (17), "\033[9", MCKEY_NOACTION));
+    ck_assert_int_eq (decode ("\033[98"), KEY_F (18));
+    ck_assert_int_eq (decode ("\033[98z"), KEY_F (19));
+    feed ("\033[98");
+    ck_assert_int_eq (get_key_code (0), KEY_F (18));
+}
+END_TEST
+
 int
 main (void)
 {
@@ -1046,6 +1273,12 @@ main (void)
     tcase_add_test (tc_core, test_win32_text_and_modifiers);
     tcase_add_test (tc_core, test_super_key_names);
     tcase_add_test (tc_core, test_kitty_inactive);
+    tcase_add_test (tc_core, test_xterm_mouse);
+    tcase_add_test (tc_core, test_sgr_mouse);
+    tcase_add_test (tc_core, test_paste_marks);
+    tcase_add_test (tc_core, test_esc_specials);
+    tcase_add_test (tc_core, test_old_esc);
+    tcase_add_test (tc_core, test_prefix_key);
 
     return mctest_run_all (tc_core);
 }
