@@ -158,8 +158,8 @@ debug_editor_buttonbar (debugger_t *debug, Widget *edit)
         for (i = 1; i <= 10; i++)
         {
             const int cmd = debug_command_of_key (debug, KEY_F (i));
-            const gboolean editors =
-                cmd == DEBUG_CMD_NONE || cmd == DEBUG_CMD_HELP || cmd == DEBUG_CMD_CLOSE;
+            const gboolean editors = cmd == DEBUG_CMD_NONE || cmd == DEBUG_CMD_HELP
+                || cmd == DEBUG_CMD_CLOSE || debug_step_key_idle (debug, cmd);
 
             // the bar sends the command to the editor, which gives it to handle_action()
             if (!editors && debug_session_button_label (cmd, debug->state) != NULL)
@@ -1426,12 +1426,67 @@ debug_bar_labels (const debugger_t *debug)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The place under the tree of the project: Git status's while nothing runs, the panel's while a
+   program is debugged */
+
+static void
+debug_git_place_set (debugger_t *debug, gboolean git)
+{
+    GVariant *reply;
+
+    // set the state before the service call, which can re-enter this code
+    debug->git_in_place = git;
+    reply = debug->host->service_call (debug->host, "project", "git-aside",
+                                       g_variant_new_parsed ("{'aside': <%b>}", !git), NULL);
+    g_clear_pointer (&reply, g_variant_unref);
+}
+
+/* The first time, once the windows of the start are all there: the tree of the project too */
+static void
+debug_git_place_first (void *data)
+{
+    debugger_t *debug = (debugger_t *) data;
+
+    debug->git_place_pending = FALSE;
+    if (debug->session_window != NULL && !debug_session_live (debug))
+        debug_git_place_set (debug, TRUE);
+}
+
+void
+debug_git_place_update (debugger_t *debug)
+{
+    if (!debug->debug_mode || debug->session_window == NULL || debug->git_place_pending
+        || debug->host->service_call == NULL)
+        return;
+    if (debug_session_live (debug))
+    {
+        debug->panel_asked = FALSE;
+        if (debug->git_in_place)
+            debug_git_place_set (debug, FALSE);
+    }
+    // nothing runs: Git status, but for the panel the user has asked for
+    else if (!debug->git_placed)
+    {
+        if (debug->host->call_later != NULL)
+        {
+            debug->git_placed = TRUE;
+            debug->git_place_pending = TRUE;
+            debug->host->call_later (debug->host, debug_git_place_first, debug);
+        }
+    }
+    else if (!debug->git_in_place && !debug->panel_asked)
+        debug_git_place_set (debug, TRUE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 void
 debug_session_refresh (debugger_t *debug)
 {
     Widget *current = WIDGET (debug->host->window_current (debug->host));
 
     debug_bar_labels (debug);
+    debug_git_place_update (debug);
 
     if (debug->session_window != NULL)
         debug_panel_rebuild (debug);
@@ -1456,6 +1511,9 @@ debug_session_show (void *data, void *edit)
     (void) edit;
     if (debug->session_window != NULL)
     {
+        // its place under the tree given back by Git status first
+        if (debug->git_in_place)
+            debug_git_place_set (debug, FALSE);
         debug->host->window_show (debug->host, debug->session_window);
         return MC_EPR_OK;
     }
@@ -1485,6 +1543,18 @@ debug_session_show (void *data, void *edit)
                                     CLAMP (area.cols * 30 / 100, 30, 60));
     debug_session_refresh (debug);
     return MC_EPR_OK;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* The panel the user asks for: it stays, while nothing runs, in the place of Git status */
+
+mc_ep_result_t
+debug_session_ask (void *data, void *edit)
+{
+    debugger_t *debug = (debugger_t *) data;
+
+    debug->panel_asked = !debug_session_live (debug);
+    return debug_session_show (data, edit);
 }
 
 /* --------------------------------------------------------------------------------------------- */

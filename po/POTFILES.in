@@ -31,6 +31,9 @@ src/plugins/ctags/ctags-config.c
 src/plugins/ctags/ctags-plugin.c
 src/plugins/ctags/ctags-ui.c
 src/plugins/debugger/debugger.c
+src/plugins/diffviewer/diffviewer.c
+src/plugins/diffviewer/search.c
+src/plugins/diffviewer/ydiff.c
 src/plugins/git/git.c
 src/plugins/coverage/coverage.c
 src/plugins/lsp/lsp-plugin.c

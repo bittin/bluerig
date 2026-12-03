@@ -1279,6 +1279,63 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* Dragging a window within the right column keeps a slot reserved for it. */
+START_TEST (test_right_dock_move)
+{
+    test_window_t *project = sticky_window_new (1, 56, 10, 24);
+    test_window_t *lower = sticky_window_new (11, 56, 12, 24);
+    WRect moved;
+
+    edit_dock_add (&project->window, EDIT_DOCK_RIGHT, 24);
+    edit_dock_add (&lower->window, EDIT_DOCK_RIGHT, 24);
+    moved = WIDGET (lower)->rect;
+    moved.x -= 2;
+    moved.y -= 2;
+    widget_set_size_rect (WIDGET (lower), &moved);
+    edit_dock_dragged (&lower->window, TRUE);
+    ck_assert_int_eq (edit_dock_side (&lower->window), EDIT_DOCK_RIGHT);
+    ck_assert_int_lt (WIDGET (project)->rect.lines, 22);
+    ck_assert_int_eq (WIDGET (lower)->rect.y,
+                      WIDGET (project)->rect.y + WIDGET (project)->rect.lines);
+
+    moved = WIDGET (lower)->rect;
+    moved.y = 1;
+    widget_set_size_rect (WIDGET (lower), &moved);
+    edit_dock_dragged (&lower->window, TRUE);
+    ck_assert_int_eq (WIDGET (lower)->rect.y, 1);
+    ck_assert_int_eq (WIDGET (project)->rect.y, 1 + WIDGET (lower)->rect.lines);
+
+    moved = WIDGET (lower)->rect;
+    {
+        const int share = edit_dock_share (&lower->window);
+        WEditWindow *win = &lower->window;
+
+        ck_assert (edit_window_handle_move_resize (win, CK_WindowMove));
+        moved.x = 10;
+        widget_set_size_rect (WIDGET (win), &moved);
+        ck_assert (edit_window_handle_move_resize (win, CK_Enter));
+        ck_assert_int_eq (edit_dock_side (win), EDIT_DOCK_NONE);
+        ck_assert_int_eq (WIDGET (win)->rect.x, 10);
+
+        // Move just the floating window back to the bottom of the column.
+        ck_assert (edit_window_handle_move_resize (win, CK_WindowMove));
+        moved.x = WIDGET (project)->rect.x;
+        moved.y = WIDGET (project)->rect.y + WIDGET (project)->rect.lines - moved.lines;
+        widget_set_size_rect (WIDGET (win), &moved);
+        ck_assert (edit_window_handle_move_resize (win, CK_Enter));
+        ck_assert_int_eq (edit_dock_side (win), EDIT_DOCK_RIGHT);
+        ck_assert_int_eq (edit_dock_share (win), share);
+        ck_assert_int_eq (WIDGET (win)->rect.y,
+                          WIDGET (project)->rect.y + WIDGET (project)->rect.lines);
+    }
+
+    sticky_window_free (lower);
+    sticky_window_free (project);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -1320,6 +1377,7 @@ main (void)
     tcase_add_test (tc_core, test_window_destroy_selects_top);
     tcase_add_test (tc_core, test_editor_is_window);
     tcase_add_test (tc_core, test_window_docks);
+    tcase_add_test (tc_core, test_right_dock_move);
     tcase_add_test (tc_core, test_window_draws_those_above);
 
     return mctest_run_all (tc_core);

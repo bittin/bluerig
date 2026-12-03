@@ -584,6 +584,100 @@ test_refs (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static void
+test_output_limit (void)
+{
+    const char *args[] = { "--version", NULL };
+    git_output_t full, limited;
+
+    g_assert_true (git_run (NULL, args, NULL, &full));
+    g_assert_cmpint (full.status, ==, 0);
+    g_assert_cmpuint (full.out->len, >, 3);
+
+    g_assert_true (git_run_limited (NULL, args, 3, &limited));
+    g_assert_true (limited.truncated);
+    g_assert_cmpstr (limited.out->str, ==, "git");
+    git_output_clear (&limited);
+
+    g_assert_true (git_run_limited (NULL, args, full.out->len, &limited));
+    g_assert_false (limited.truncated);
+    g_assert_cmpint (limited.status, ==, 0);
+    g_assert_cmpstr (limited.out->str, ==, full.out->str);
+    git_output_clear (&limited);
+    git_output_clear (&full);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+test_parse_hunk (void)
+{
+    int a, b, c, d;
+
+    g_assert_true (git_parse_hunk ("@@ -5,2 +7,3 @@ f ()", &a, &b, &c, &d));
+    g_assert_cmpint (a, ==, 5);
+    g_assert_cmpint (b, ==, 2);
+    g_assert_cmpint (c, ==, 7);
+    g_assert_cmpint (d, ==, 3);
+    // a count left out is 1
+    g_assert_true (git_parse_hunk ("@@ -5 +7 @@", &a, &b, &c, &d));
+    g_assert_cmpint (b, ==, 1);
+    g_assert_cmpint (d, ==, 1);
+    g_assert_true (git_parse_hunk ("@@ -5,0 +6 @@", &a, &b, &c, &d));
+    g_assert_cmpint (b, ==, 0);
+    g_assert_cmpint (d, ==, 1);
+    g_assert_true (git_parse_hunk ("@@ -0,0 +1,4 @@", &a, &b, &c, &d));
+    g_assert_cmpint (a, ==, 0);
+    g_assert_cmpint (c, ==, 1);
+    g_assert_cmpint (d, ==, 4);
+
+    g_assert_false (git_parse_hunk ("diff --git a/f b/f", &a, &b, &c, &d));
+    g_assert_false (git_parse_hunk ("@@ -x +1 @@", &a, &b, &c, &d));
+    g_assert_false (git_parse_hunk ("@@ -1, +2 @@", &a, &b, &c, &d));
+    g_assert_false (git_parse_hunk ("@@ -1 +2", &a, &b, &c, &d));
+    g_assert_false (git_parse_hunk ("@@ +1 -2 @@", &a, &b, &c, &d));
+    g_assert_false (git_parse_hunk ("+@@ -1 +2 @@", &a, &b, &c, &d));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+test_hunks_map_line (void)
+{
+    const char *diff = "diff --git a/f b/f\n"
+                       "--- a/f\n"
+                       "+++ b/f\n"
+                       "@@ -0,0 +1,5 @@\n"  // five lines at the top
+                       "+a\n+b\n+c\n+d\n+e\n"
+                       "@@ -10,3 +14,0 @@\n"  // lines 10 to 12 deleted
+                       "-x\n-y\n-z\n"
+                       "@@ -20,0 +23,2 @@\n"  // two lines after line 20
+                       "+p\n+q\n"
+                       "@@ -30 +34 @@\n"  // line 30 changed
+                       "-old\n"
+                       "+new\n";
+
+    // nothing changed: the same line
+    g_assert_cmpint (git_hunks_map_line ("", 7), ==, 7);
+    // moved by the lines at the top
+    g_assert_cmpint (git_hunks_map_line (diff, 1), ==, 6);
+    g_assert_cmpint (git_hunks_map_line (diff, 9), ==, 14);
+    // deleted: the line they were after
+    g_assert_cmpint (git_hunks_map_line (diff, 10), ==, 14);
+    g_assert_cmpint (git_hunks_map_line (diff, 12), ==, 14);
+    g_assert_cmpint (git_hunks_map_line (diff, 13), ==, 15);
+    // the line the new ones come after stays, the next one moves by them
+    g_assert_cmpint (git_hunks_map_line (diff, 20), ==, 22);
+    g_assert_cmpint (git_hunks_map_line (diff, 21), ==, 25);
+    // changed: the new line
+    g_assert_cmpint (git_hunks_map_line (diff, 30), ==, 34);
+    g_assert_cmpint (git_hunks_map_line (diff, 31), ==, 35);
+    // the first line deleted: no line 0
+    g_assert_cmpint (git_hunks_map_line ("@@ -1 +0,0 @@\n-a\n", 1), ==, 1);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (int argc, char **argv)
 {
@@ -611,9 +705,14 @@ main (int argc, char **argv)
     g_test_add_func ("/git/menu", test_menu);
     g_test_add_func ("/git/parse_status", test_parse_status);
     g_test_add_func ("/git/parse_name_status", test_parse_name_status);
+    g_test_add_func ("/git/parse_hunk", test_parse_hunk);
+    g_test_add_func ("/git/hunks_map_line", test_hunks_map_line);
     git_path = g_find_program_in_path ("git");
     if (git_path != NULL)
+    {
         g_test_add_func ("/git/repository", test_repository);
+        g_test_add_func ("/git/output_limit", test_output_limit);
+    }
     g_free (git_path);
     result = g_test_run ();
     remove_tree (top);

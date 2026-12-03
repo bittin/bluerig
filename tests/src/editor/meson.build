@@ -148,6 +148,10 @@ test('coverage_core', executable('coverage_core', 'coverage_core.c',
                                  '../../../src/plugins/coverage/coverage-core.c',
                                  dependencies: [glib_dep]), suite: 'src/editor')
 
+test('text_lines', executable('text_lines', 'text_lines.c',
+                              '../../../src/plugins/diffviewer/text-lines.c',
+                              dependencies: [glib_dep]), suite: 'src/editor')
+
 test('git_core', executable('git_core', 'git_core.c',
                             '../../../src/plugins/git/git-core.c',
                             c_args: ['-DGIT_MENU_INI="@0@"'.format(
@@ -156,6 +160,8 @@ test('git_core', executable('git_core', 'git_core.c',
 
 # the debugger plugin loads only when the program gives it every function it calls
 if have_gmodule and module_symbols_sh.found()
+  test('diffviewer_module_symbols', module_symbols_sh, args: [bluerig, diffviewer_module],
+    suite: 'src/editor')
   test('debugger_module_symbols', module_symbols_sh, args: [bluerig, debugger_module],
        suite: 'src/editor')
   if json_glib.found()

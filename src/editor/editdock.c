@@ -66,7 +66,9 @@ typedef struct
 
 /*** file scope variables ************************************************************************/
 
-static GArray *right = NULL;      // dock_entry_t, from the top
+static GArray *right = NULL;  // dock_entry_t, from the top
+// Shares of right-dock windows temporarily moved out by the user.
+static GHashTable *floating_right = NULL;
 static GPtrArray *bottom = NULL;  // WEditWindow, the tabs in their order
 static WEditWindow *tab = NULL;   // the one of them seen
 // the sizes of the docks, in percent of the screen; set: not taken from the window that comes
@@ -75,6 +77,10 @@ static int bottom_pct = 25;
 static gboolean right_set = FALSE;
 static gboolean bottom_set = FALSE;
 static gboolean arranging = FALSE;
+// the tabs of the bottom, drawn over the title of the window in front; of no group
+static WTabset *tabs = NULL;
+static char **tabs_names = NULL;  // the titles they were made of
+static dlg_colors_t tabs_colors;
 
 /* --------------------------------------------------------------------------------------------- */
 /*** file scope functions ************************************************************************/
@@ -120,26 +126,75 @@ dock_place (WEditWindow *win, WRect *r)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* The title of a tab, a copy */
+/* The title of a tab, a copy on one line */
 static char *
 dock_tab_title (const WEditWindow *win)
 {
-    return win->klass->get_title != NULL ? win->klass->get_title (win) : g_strdup ("?");
+    char *title = win->klass->get_title != NULL ? win->klass->get_title (win) : g_strdup ("?");
+    char *p;
+
+    for (p = title; *p != '\0'; p++)
+        if ((unsigned char) *p < ' ')
+            *p = ' ';
+    return title;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+dock_titles_equal (char *const *a, char *const *b)
+{
+    for (; a != NULL && b != NULL && *a != NULL && *b != NULL; a++, b++)
+        if (strcmp (*a, *b) != 0)
+            return FALSE;
+    return a != NULL && b != NULL && *a == NULL && *b == NULL;
 }
 
 /* The tabs in the title as those of git have them, "[ Program ] [ Debug console ]", from the
-   column 2, a space between them; the label of a tab, a copy, and its width */
+   column 2, a space between them */
 #define DOCK_TAB_FIRST 2
 
-static char *
-dock_tab_label (const WEditWindow *win, int *width)
+static const int *
+dock_tabs_colors (const Widget *w)
 {
-    char *title = dock_tab_title (win);
-    char *label = g_strdup_printf ("[ %s ]", title);
+    (void) w;
+    return tabs_colors;
+}
 
-    g_free (title);
-    *width = str_term_width1 (label);
-    return label;
+/* Bottom-dock tabs drawn in the window title. */
+static WTabset *
+dock_tabs (const WEditWindow *win)
+{
+    const Widget *w = CONST_WIDGET (win);
+    const int index = dock_bottom_index (win);
+    const int end = w->rect.cols - 9;  // the icons of the window keep the end of the title
+    char **titles;
+    guint i;
+
+    if (index < 0 || bottom->len < 2 || end <= DOCK_TAB_FIRST)
+        return NULL;
+    titles = g_new0 (char *, bottom->len + 1);
+    for (i = 0; i < bottom->len; i++)
+        titles[i] = dock_tab_title (g_ptr_array_index (bottom, i));
+    if (tabs == NULL || !dock_titles_equal (tabs_names, titles))
+    {
+        if (tabs != NULL)
+            widget_destroy (WIDGET (tabs));
+        // titles are names of files and buffers: an "&" in one is no hotkey
+        tabs = tabset_new_plain (0, 0, 1, (const char *const *) titles);
+        tabset_set_transparent (tabs, TRUE);
+        tabset_set_gap (tabs, 1);
+        WIDGET (tabs)->get_colors = dock_tabs_colors;
+        g_strfreev (tabs_names);
+        tabs_names = titles;
+    }
+    else
+        g_strfreev (titles);
+    tabset_set_current (tabs, index);
+    WIDGET (tabs)->rect.y = w->rect.y;
+    WIDGET (tabs)->rect.x = w->rect.x + DOCK_TAB_FIRST;
+    WIDGET (tabs)->rect.cols = end - DOCK_TAB_FIRST;
+    return tabs;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -154,6 +209,15 @@ dock_dialog (const WEditWindow *win)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static int
+dock_right_cols (const WRect *area)
+{
+    return CLAMP (area->cols * right_pct / 100, DOCK_RIGHT_MIN,
+                  MAX (DOCK_RIGHT_MIN, area->cols - DOCK_CENTER_COLS));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* The columns of the column at the right and the lines of the row at the bottom in the area @a,
    0 for one with no window */
 static void
@@ -162,8 +226,7 @@ dock_sizes (const WRect *a, int *cols, int *lines)
     *cols = 0;
     *lines = 0;
     if (right != NULL && right->len != 0)
-        *cols = CLAMP (a->cols * right_pct / 100, DOCK_RIGHT_MIN,
-                       MAX (DOCK_RIGHT_MIN, a->cols - DOCK_CENTER_COLS));
+        *cols = dock_right_cols (a);
     if (bottom != NULL && bottom->len != 0)
         *lines = CLAMP (a->lines * bottom_pct / 100, DOCK_BOTTOM_MIN,
                         MAX (DOCK_BOTTOM_MIN, a->lines - DOCK_CENTER_LINES));
@@ -217,6 +280,8 @@ edit_dock_remove (WEditWindow *win)
     WDialog *h = dock_dialog (win);
     int i;
 
+    if (floating_right != NULL)
+        g_hash_table_remove (floating_right, win);
     i = dock_right_index (win);
     if (i >= 0)
         g_array_remove_index (right, (guint) i);
@@ -232,6 +297,68 @@ edit_dock_remove (WEditWindow *win)
     }
     if (h != NULL)
         edit_dock_arrange (h);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+edit_dock_replace_right (WEditWindow *old, WEditWindow *old_second, WEditWindow *first,
+                         WEditWindow *second)
+{
+    WDialog *h = dock_dialog (old);
+    int index = dock_right_index (old);
+    const int other = old_second != NULL ? dock_right_index (old_second) : -1;
+    dock_entry_t entry;
+
+    if (h == NULL || index < 0 || dock_dialog (first) != h
+        || (old_second != NULL && (other < 0 || other == index))
+        || (second != NULL && dock_dialog (second) != h))
+        return FALSE;
+    entry = g_array_index (right, dock_entry_t, index);
+    if (old_second != NULL)
+    {
+        entry.share += g_array_index (right, dock_entry_t, other).share;
+        g_array_remove_index (right, (guint) other);
+        if (other < index)
+            index--;
+    }
+    entry.win = first;
+    if (floating_right != NULL)
+    {
+        g_hash_table_remove (floating_right, first);
+        if (second != NULL)
+            g_hash_table_remove (floating_right, second);
+    }
+    if (second != NULL)
+    {
+        dock_entry_t next = { second, MAX (1, entry.share / 2) };
+
+        entry.share = MAX (1, entry.share - next.share);
+        g_array_insert_val (right, (guint) index + 1, next);
+    }
+    g_array_index (right, dock_entry_t, index) = entry;
+    edit_dock_arrange (h);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+edit_dock_insert_right_after (WEditWindow *anchor, WEditWindow *win)
+{
+    WDialog *h = dock_dialog (anchor);
+    const int index = dock_right_index (anchor);
+    dock_entry_t entry;
+
+    if (h == NULL || index < 0 || dock_dialog (win) != h || edit_dock_side (win) != EDIT_DOCK_NONE)
+        return FALSE;
+    if (floating_right != NULL)
+        g_hash_table_remove (floating_right, win);
+    entry.win = win;
+    entry.share = g_array_index (right, dock_entry_t, index).share;
+    g_array_insert_val (right, (guint) index + 1, entry);
+    edit_dock_arrange (h);
     return TRUE;
 }
 
@@ -394,25 +521,17 @@ edit_dock_tab_step (WDialog *h, int step)
 gboolean
 edit_dock_tab_click (WEditWindow *win, int x)
 {
-    int at = DOCK_TAB_FIRST;
-    guint i;
+    WTabset *t = dock_tabs (win);
+    int i;
 
-    if (dock_bottom_index (win) < 0 || bottom->len < 2)
+    if (t == NULL)
         return FALSE;
-    for (i = 0; i < bottom->len; i++)
-    {
-        WEditWindow *t = g_ptr_array_index (bottom, i);
-        int width;
-
-        g_free (dock_tab_label (t, &width));
-        if (x >= at && x < at + width)
-        {
-            if (t != win)
-                edit_dock_tab_select (t);
-            return TRUE;
-        }
-        at += width + 1;
-    }
+    i = tabset_tab_at (t, x - DOCK_TAB_FIRST);
+    // the arrows of tabs that do not fit: the tab beside
+    if (i == TABSET_ARROW_LEFT || i == TABSET_ARROW_RIGHT)
+        edit_dock_tab_step (dock_dialog (win), i == TABSET_ARROW_LEFT ? -1 : 1);
+    else if (i >= 0 && g_ptr_array_index (bottom, i) != win)
+        edit_dock_tab_select (g_ptr_array_index (bottom, i));
     // the rest of the title of a tab is no handle to move it by
     return TRUE;
 }
@@ -423,34 +542,22 @@ void
 edit_dock_draw_tabs (const WEditWindow *win, int color)
 {
     const Widget *w = CONST_WIDGET (win);
-    const gboolean focused = widget_get_state (w, WST_FOCUSED);
-    // the icons of the window keep the end of the title
-    const int end = w->rect.cols - 9;
-    int at = DOCK_TAB_FIRST;
-    guint i;
+    WTabset *t = dock_tabs (win);
+    int i;
 
-    if (dock_bottom_index (win) < 0 || bottom->len < 2 || end <= at)
+    if (t == NULL)
         return;
     tty_setcolor (color);
-    tty_draw_hline (w->rect.y, w->rect.x + 1,
-                    mc_tty_frm[focused ? MC_TTY_FRM_DHORIZ : MC_TTY_FRM_HORIZ], end - 1);
-    for (i = 0; i < bottom->len && at < end; i++)
-    {
-        const WEditWindow *t = g_ptr_array_index (bottom, i);
-        int width;
-        char *label = dock_tab_label (t, &width);
-
-        // the tab in front marked, as the tab of git is
-        tty_setcolor (t == win ? EDITOR_MARKED_COLOR : color);
-        widget_gotoyx (w, 0, at);
-        tty_print_string (str_trunc (label, end - at));
-        at += width;
-        g_free (label);
-        tty_setcolor (color);
-        if (i + 1 < bottom->len && at < end)
-            tty_print_char (' ');
-        at++;
-    }
+    tty_draw_hline (
+        w->rect.y, w->rect.x + 1,
+        mc_tty_frm[widget_get_state (w, WST_FOCUSED) ? MC_TTY_FRM_DHORIZ : MC_TTY_FRM_HORIZ],
+        WIDGET (t)->rect.cols + 1);
+    // the tab in front marked, as the tab of git is
+    for (i = 0; i < DLG_COLOR_COUNT; i++)
+        tabs_colors[i] = color;
+    tabs_colors[DLG_COLOR_SELECTED_NORMAL] = EDITOR_MARKED_COLOR;
+    tabs_colors[DLG_COLOR_SELECTED_FOCUS] = EDITOR_MARKED_COLOR;
+    send_message (WIDGET (t), NULL, MSG_DRAW, 0, NULL);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -461,24 +568,68 @@ edit_dock_dragged (WEditWindow *win, gboolean moved)
     WDialog *h = dock_dialog (win);
     const Widget *w = CONST_WIDGET (win);
     WRect a;
-    int i;
+    int i, cols, lines;
 
     if (h == NULL)
         return;
-    if (moved)
-    {
-        // a window moved out of its dock stands by itself where it was put
-        (void) edit_dock_remove (win);
-        return;
-    }
     edit_window_area (h, &a);
     i = dock_right_index (win);
+    if (moved)
+    {
+        const gpointer saved_share =
+            floating_right != NULL ? g_hash_table_lookup (floating_right, win) : NULL;
+        const int share =
+            i >= 0 ? g_array_index (right, dock_entry_t, i).share : GPOINTER_TO_INT (saved_share);
+
+        dock_sizes (&a, &cols, &lines);
+        if (share > 0 && cols == 0)
+            cols = dock_right_cols (&a);
+        if (share > 0 && w->rect.x + w->rect.cols / 2 >= a.x + a.cols - cols
+            && w->rect.x < a.x + a.cols)
+        {
+            const dock_entry_t entry = { win, share };
+            const int drop_y = w->rect.y + (i < 0 ? w->rect.lines / 2 : 0);
+            guint to;
+
+            if (i >= 0)
+                g_array_remove_index (right, (guint) i);
+            else
+                g_hash_table_remove (floating_right, win);
+            for (to = 0; to < right->len; to++)
+            {
+                const Widget *peer = CONST_WIDGET (g_array_index (right, dock_entry_t, to).win);
+
+                if (drop_y < peer->rect.y + peer->rect.lines / 2)
+                    break;
+            }
+            g_array_insert_val (right, to, entry);
+            edit_dock_arrange (h);
+        }
+        else if (dock_bottom_index (win) >= 0
+                 && w->rect.y + w->rect.lines / 2 >= a.y + a.lines - lines
+                 && w->rect.y < a.y + a.lines && w->rect.x < a.x + a.cols - cols)
+            edit_dock_arrange (h);
+        else if (edit_dock_side (win) != EDIT_DOCK_NONE)
+        {
+            (void) edit_dock_remove (win);
+            if (i >= 0)
+            {
+                if (floating_right == NULL)
+                    floating_right = g_hash_table_new (g_direct_hash, g_direct_equal);
+                g_hash_table_insert (floating_right, win, GINT_TO_POINTER (share));
+            }
+        }
+        return;
+    }
     if (i >= 0)
     {
         guint k;
 
-        right_pct = CLAMP (w->rect.cols * 100 / MAX (a.cols, 1), 10, 70);
-        right_set = TRUE;
+        if (w->rect.cols != win->drag_rect.cols)
+        {
+            right_pct = CLAMP (w->rect.cols * 100 / MAX (a.cols, 1), 10, 70);
+            right_set = TRUE;
+        }
         // the heights as they are now are the shares
         for (k = 0; k < right->len; k++)
         {
@@ -492,7 +643,8 @@ edit_dock_dragged (WEditWindow *win, gboolean moved)
         bottom_pct = CLAMP (w->rect.lines * 100 / MAX (a.lines, 1), 10, 70);
         bottom_set = TRUE;
     }
-    edit_dock_arrange (h);
+    if (edit_dock_side (win) != EDIT_DOCK_NONE)
+        edit_dock_arrange (h);
 }
 
 /* --------------------------------------------------------------------------------------------- */

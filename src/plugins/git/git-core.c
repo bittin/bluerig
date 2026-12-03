@@ -115,7 +115,7 @@ git_environment (const char *const *extra)
 
 /* Read what is there to read of @fd into @to; FALSE at its end */
 static gboolean
-git_read_some (int fd, GString *to)
+git_read_some (int fd, GString *to, gsize limit, gboolean *truncated)
 {
     char buf[8192];
     ssize_t n;
@@ -125,6 +125,12 @@ git_read_some (int fd, GString *to)
     while (n < 0 && errno == EINTR);
     if (n <= 0)
         return FALSE;
+    if (limit > 0 && (gsize) n > limit - to->len)
+    {
+        g_string_append_len (to, buf, (gssize) (limit - to->len));
+        *truncated = TRUE;
+        return FALSE;
+    }
     g_string_append_len (to, buf, n);
     return TRUE;
 }
@@ -357,7 +363,7 @@ git_child_no_tty (gpointer data)
 
 /* Run @argv in @cwd with @envp, what it prints in @output; FALSE when it could not start */
 static gboolean
-git_spawn (const char *cwd, char **argv, char **envp, git_output_t *output)
+git_spawn (const char *cwd, char **argv, char **envp, gsize limit, git_output_t *output)
 {
     GPid pid = 0;
     int out_fd = -1, err_fd = -1;
@@ -367,6 +373,7 @@ git_spawn (const char *cwd, char **argv, char **envp, git_output_t *output)
     output->out = g_string_new (NULL);
     output->err = g_string_new (NULL);
     output->status = -1;
+    output->truncated = FALSE;
 
     started = g_spawn_async_with_pipes (cwd, argv, envp,
                                         G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD
@@ -405,7 +412,8 @@ git_spawn (const char *cwd, char **argv, char **envp, git_output_t *output)
             {
                 const gboolean is_out = fds[n].fd == out_fd;
 
-                if (!git_read_some (fds[n].fd, is_out ? output->out : output->err))
+                if (!git_read_some (fds[n].fd, is_out ? output->out : output->err,
+                                    is_out ? limit : 0, &output->truncated))
                 {
                     close (fds[n].fd);
                     if (is_out)
@@ -596,8 +604,9 @@ git_trailer_append (GPtrArray *msg, guint *start, const char *trailer)
 /*** public functions ****************************************************************************/
 /* --------------------------------------------------------------------------------------------- */
 
-gboolean
-git_run (const char *root, const char *const *args, const char *const *env, git_output_t *output)
+static gboolean
+git_run_with_limit (const char *root, const char *const *args, const char *const *env, gsize limit,
+                    git_output_t *output)
 {
     GPtrArray *argv = g_ptr_array_new ();
     char **envp = git_environment (env);
@@ -620,7 +629,7 @@ git_run (const char *root, const char *const *args, const char *const *env, git_
         g_ptr_array_add (argv, (gpointer) *args);
     g_ptr_array_add (argv, NULL);
 
-    started = git_spawn (NULL, (char **) argv->pdata, envp, output);
+    started = git_spawn (NULL, (char **) argv->pdata, envp, limit, output);
     g_ptr_array_free (argv, TRUE);
     g_strfreev (envp);
     return started;
@@ -637,6 +646,14 @@ git_set_on_terminal (gboolean on)
 /* --------------------------------------------------------------------------------------------- */
 
 gboolean
+git_run (const char *root, const char *const *args, const char *const *env, git_output_t *output)
+{
+    return git_run_with_limit (root, args, env, 0, output);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
 git_signs_commits (const char *root)
 {
     char *value =
@@ -645,6 +662,14 @@ git_signs_commits (const char *root)
 
     g_free (value);
     return signs;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+git_run_limited (const char *root, const char *const *args, gsize limit, git_output_t *output)
+{
+    return git_run_with_limit (root, args, NULL, limit, output);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -783,7 +808,7 @@ git_run_shell (const char *dir, const char *command, const char *input, const ch
                 (char *) command,   NULL
             };
 
-            started = git_spawn (dir, argv, envp, output);
+            started = git_spawn (dir, argv, envp, 0, output);
         }
         (void) unlink (file);
     }
@@ -2169,3 +2194,73 @@ git_age (gint64 now, gint64 time)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* "@a,b" or "@a" after the sign at @p: the line and the count, 1 when left out; the end in @end */
+static gboolean
+git_parse_hunk_range (const char *p, char sign, int *line, int *count, const char **end)
+{
+    char *e;
+    long v;
+
+    if (*p != sign || !g_ascii_isdigit (p[1]))
+        return FALSE;
+    v = strtol (p + 1, &e, 10);
+    *line = (int) v;
+    *count = 1;
+    if (*e == ',')
+    {
+        if (!g_ascii_isdigit (e[1]))
+            return FALSE;
+        v = strtol (e + 1, &e, 10);
+        *count = (int) v;
+    }
+    *end = e;
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+git_parse_hunk (const char *text, int *old_line, int *old_count, int *new_line, int *new_count)
+{
+    const char *p;
+
+    if (!g_str_has_prefix (text, "@@ "))
+        return FALSE;
+    p = text + 3;
+    if (!git_parse_hunk_range (p, '-', old_line, old_count, &p) || *p != ' ')
+        return FALSE;
+    return git_parse_hunk_range (p + 1, '+', new_line, new_count, &p)
+        && g_str_has_prefix (p, " @@");
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+int
+git_hunks_map_line (const char *diff, int line)
+{
+    char **rows = g_strsplit (diff, "\n", -1);
+    int shift = 0;
+    int now = -1;
+    int i;
+
+    for (i = 0; rows[i] != NULL && now < 0; i++)
+    {
+        int a, b, c, d;
+
+        if (!git_parse_hunk (rows[i], &a, &b, &c, &d))
+            continue;
+        // the old lines of a hunk with none are after line @a; those before it are not moved
+        if (b == 0 ? line <= a : line < a)
+            break;
+        if (b != 0 && line < a + b)
+            // in the hunk: its first new line, or where it was when there is none
+            now = d != 0 ? c + MIN (line - a, d - 1) : MAX (c, 1);
+        else
+            shift += d - b;
+    }
+    g_strfreev (rows);
+    return now >= 0 ? now : line + shift;
+}

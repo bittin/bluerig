@@ -41,7 +41,10 @@ enum
 {
     GIT_ACT_STATUS,
     GIT_ACT_LOG,
-    GIT_ACT_COMMIT
+    GIT_ACT_COMMIT,
+    GIT_ACT_CHANGED_FILES,
+    GIT_ACT_NEXT_CHANGE,
+    GIT_ACT_PREV_CHANGE
 };
 
 enum
@@ -151,6 +154,8 @@ typedef struct
     // the viewer window of the diff of a message, 0 when none
     gint64 msg_diff_window;
 
+    gboolean service;
+
     // a push, a pull or a fetch in the shell of the terminal, its end to come as a signal
     guint terminal_signal;
     gboolean remote_running;
@@ -196,6 +201,8 @@ typedef struct
     WEditWindow window;
     git_window_t *group;  // NULL once the plugin is gone
     int role;
+    WTabset *tabs;            // on the top of the frame of the list: Status, Log, Graph
+    dlg_colors_t tab_colors;  // those of the tabs, after the frame of the list
 } git_pane_t;
 
 struct git_window_t
@@ -203,16 +210,45 @@ struct git_window_t
     git_t *git;
     git_pane_t *pane[GIT_PANE_COUNT];
     gboolean hidden[GIT_PANE_COUNT];  // closed by the user: the others take its room
+    unsigned long project_dock;       // widget id of the Project tree
+    unsigned long replaced_dock;      // tree or debugger hidden while this view uses its slot
     gboolean moving_focus;            // the plugin takes the focus to another of its windows
+    gboolean taking_focus;            // one of its windows is told it has the focus: its owner
+                                      // still has the last one as the current
     gint64 unfocused;                 // when one of its windows lost the focus
     int tab;
     int list;          // the list the cursor is in
     gboolean in_diff;  // the keys scroll the diff
     git_cursor_t cursor[GIT_LIST_COUNT];
-    GPtrArray *diff;  // its lines, tabs made spaces
-    char *diff_of;    // what it is the diff of, so that it is not made again
+    GPtrArray *diff;  // its unified diff, tabs made spaces
+    guint64 comparison;
+    guint comparison_rows;
+    guint comparison_width;
+    char *merge_path;
+    char *hint;  // on the bottom of the frame of the list till the next key, NULL when none
+    GBytes *merge_index[3];
+    GBytes *merge_worktree;
+    GBytes *take_side[2];  // the index and the file of a diff of Not staged, as they were then
+    gboolean merge_can_save;
+    gboolean merge_dirty;
+    char *diff_of;  // what it is the diff of, so that it is not made again
     char *diff_title;
     int diff_top;
+    int diff_change;  // the row of the change n or p went to, shown under some context; -1
+    // the cursor of a split diff that is no merge: its row, its column in the text of the side
+    // before any scrolling, and the column Up and Down keep to, as in the editor
+    int diff_cursor;
+    int diff_col;
+    int diff_want_col;
+    // text of one side of a split diff marked, to copy: from a row and a column to the cursor
+    int diff_side;  // of a split diff, the one with the keys and the cursor: 0 left, 1 right
+    gboolean diff_marked;
+    gboolean mark_pressed;  // the mouse down on a side, not drawn over it yet
+    int mark_side;          // 0 the left side, 1 the right one
+    int mark_from;
+    int mark_from_col;
+    int mark_to;
+    int mark_to_col;
     int diff_left;
     int refs_x, refs_cols;  // the choice of the refs of the graph on its list, 0 wide if not
     int diff_width;         // of its widest line, for the scrollbar along it
@@ -251,6 +287,13 @@ void git_window_reread (git_window_t *win);
 void git_group_arrange (git_window_t *win);
 void git_group_show (git_window_t *win);
 void git_window_open (git_t *git, void *edit, int tab);
+gboolean git_window_open_root (git_t *git, char *root, int tab, unsigned long project_dock);
+void git_window_return_project (git_window_t *win);
+gboolean git_window_focus_diff (git_window_t *win, int line);
+void git_window_background (git_window_t *win, void *previous);
+void git_diff_change (git_window_t *win, gboolean forward);
+void git_window_close (git_window_t *win);
+gboolean git_window_select_path (git_window_t *win, const char *path);
 void git_group_show_later (void *data);
 
 /* git-graph.c */

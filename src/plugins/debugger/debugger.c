@@ -307,7 +307,11 @@ debug_run_command (debugger_t *debug, int cmd, void *edit)
         if (debug->state == DEBUG_STOPPED)
             (void) debug_continue (debug, edit);
         else if (debug->state == DEBUG_OFF || debug->state == DEBUG_FINISHED)
+        {
             (void) debug_start (debug, edit);
+            // a start called off: the place is Git status's again
+            debug_git_place_update (debug);
+        }
         return TRUE;
     case DEBUG_CMD_PAUSE:
         (void) debug_pause (debug, edit);
@@ -414,7 +418,7 @@ debug_run_command (debugger_t *debug, int cmd, void *edit)
                 debug->host->window_show (debug->host, file);
         }
         else
-            (void) debug_session_show (debug, NULL);
+            (void) debug_session_ask (debug, NULL);
         return TRUE;
     default:
         return FALSE;
@@ -450,6 +454,26 @@ debug_session_live (const debugger_t *debug)
     return debug->state == DEBUG_STARTING || debug->state == DEBUG_RUNNING
         || debug->state == DEBUG_STOPPED;
 }
+
+/* A command that steps a running program, while none runs: its key is the editor's, F7 Search,
+   F8 Delete, F4 Replace */
+gboolean
+debug_step_key_idle (const debugger_t *debug, int cmd)
+{
+    switch (cmd)
+    {
+    case DEBUG_CMD_PAUSE:
+    case DEBUG_CMD_STEP_INTO:
+    case DEBUG_CMD_STEP_OVER:
+    case DEBUG_CMD_STEP_OUT:
+    case DEBUG_CMD_RUN_TO_CURSOR:
+        return !debug_session_live (debug);
+    default:
+        return FALSE;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 void
 debug_clear_current (debugger_t *debug)
@@ -891,7 +915,12 @@ debug_start (void *data, void *edit)
     // the windows of debugging, those of before kept for the end of it: before the panel, the
     // build or the console come
     if (!debug->layout_pushed && debug->host->layout_push != NULL)
+    {
         debug->layout_pushed = debug->host->layout_push (debug->host, "Debug");
+        // the windows of the layout: Git status not among them
+        if (debug->layout_pushed)
+            debug->git_in_place = FALSE;
+    }
     if (debug_alive (debug))
         debug->backend->ops->stop (debug->backend);
     debug_pty_close (debug);
@@ -925,7 +954,9 @@ debug_start (void *data, void *edit)
         if (started)
         {
             debug->start_after_build = TRUE;
-            (void) debug_session_show (debug, NULL);
+            // the place of the panel stays Git status's while only the build runs
+            if (!debug->git_in_place)
+                (void) debug_session_show (debug, NULL);
             debug_session_refresh (debug);
             return MC_EPR_OK;
         }
@@ -1211,9 +1242,11 @@ debug_takes_key (const debugger_t *debug, int cmd, int key, const global_keymap_
         return debug_session_live (debug);
     if (debug_stepping (debug))
         return TRUE;
-    // debug mode: the commands of the debugger have their keys, the editor's F3 to F8 too
+    /* debug mode: the commands of the debugger have their keys, the editor's F3 to F8 too; the
+       steps only while a program runs */
     if (debug->debug_mode && cmd != DEBUG_CMD_LEAVE && cmd != DEBUG_CMD_EVALUATE
-        && cmd != DEBUG_CMD_STEP_INSTRUCTION && cmd != DEBUG_CMD_NEXT_INSTRUCTION)
+        && cmd != DEBUG_CMD_STEP_INSTRUCTION && cmd != DEBUG_CMD_NEXT_INSTRUCTION
+        && !debug_step_key_idle (debug, cmd))
         return TRUE;
     /* out of step mode, a key of the debugger the editor has nothing on is the debugger's:
        Alt-F5, Ctrl-B, Ctrl-F8, Shift-F9; F5 stays Copy */
@@ -1605,7 +1638,7 @@ static const mc_ep_action_t debug_actions[] = {
     { "Remove watch", debug_remove_watch },
     { "Watches", debug_show_watches },
     { "Send input", debug_send_input },
-    { "Debug session", debug_session_show },
+    { "Debug session", debug_session_ask },
     { "Stop", debug_stop },
     { "GDB command", debug_act_gdb_command },
     { "Debug keys", debug_act_mode },

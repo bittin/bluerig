@@ -1582,6 +1582,8 @@ edit_close_cmd (WEdit *edit)
             edit = edit_find_editor (DIALOG (g));
             if (edit != NULL)
                 widget_select (WIDGET (edit));
+            else
+                widget_draw (WIDGET (g));
         }
     }
 

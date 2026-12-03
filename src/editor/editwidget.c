@@ -116,6 +116,7 @@ typedef struct
 
 static cb_ret_t edit_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data);
 static void edit_mouse_callback (Widget *w, mouse_msg_t msg, mouse_event_t *event);
+static gboolean edit_class_title_click (WEditWindow *win, int x, gboolean activate);
 static void edit_class_scroll (WEditWindow *win, gboolean vertical, long pos);
 static char *edit_class_get_title (const WEditWindow *win);
 static gboolean edit_class_is_modified (const WEditWindow *win);
@@ -144,6 +145,7 @@ const edit_window_class_t edit_class = {
     .vbar = TRUE,
     .hbar_x = 50,
     .scrolled = edit_class_scroll,
+    .title_click = edit_class_title_click,
 };
 
 /*** file scope variables ************************************************************************/
@@ -2292,17 +2294,22 @@ edit_get_title (const WDialog *h, const ssize_t width)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* Whether @edit is the one file window of the screen */
+/* A file window or a visible tool window can keep the editor session open. */
 static gboolean
-edit_is_last_editor (const WDialog *h, const WEdit *edit)
+edit_has_other_window (const WDialog *h, const WEditWindow *closing)
 {
-    GList *l;
+    const GList *l;
 
     for (l = CONST_GROUP (h)->widgets; l != NULL; l = g_list_next (l))
-        if (l->data != edit && edit_widget_is_editor (CONST_WIDGET (l->data)))
-            return FALSE;
+    {
+        const Widget *w = CONST_WIDGET (l->data);
 
-    return TRUE;
+        if (w != CONST_WIDGET (closing) && edit_window_is_window (w)
+            && (edit_widget_is_editor (w) || widget_get_state (w, WST_VISIBLE)))
+            return TRUE;
+    }
+
+    return FALSE;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -2338,8 +2345,7 @@ edit_dialog_command_execute (WDialog *h, long command)
         {
             WEditWindow *win = EDIT_WINDOW (g->current->data);
 
-            // closing the last file is quitting the editor, the other windows asked as well
-            if (edit_widget_is_editor (CONST_WIDGET (win)) && edit_is_last_editor (h, EDIT (win)))
+            if (edit_widget_is_editor (CONST_WIDGET (win)) && !edit_has_other_window (h, win))
                 edit_quit (h);
             else
                 (void) win->klass->close (win);
@@ -2871,6 +2877,9 @@ edit_dialog_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, voi
     {
     case MSG_INIT:
         edit_dlg_init ();
+        // In project mode the recent file and its layout should be ready for the first draw.
+        if (edit_startup_option ("debug") != NULL)
+            edit_plugins_run_later (h);
         return MSG_HANDLED;
 
     case MSG_RESIZE:
@@ -3374,6 +3383,40 @@ edit_class_get_title (const WEditWindow *win)
     if (e->filename == NULL)
         return g_strdup_printf (" [%s]", _ ("NoName"));
     return g_strdup (e->filename);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+edit_has_git_toggle (const WEdit *edit)
+{
+    return edit->filename != NULL && CONST_WIDGET (edit)->rect.cols >= 16
+        && mc_service_exists ("project") && mc_service_exists ("git");
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+edit_class_title_click (WEditWindow *win, int x, gboolean activate)
+{
+    WEdit *edit = EDIT (win);
+    const int col = EDIT_WINDOW_GIT_TOGGLE_COL (WIDGET (win)->rect.cols);
+    GVariant *reply;
+
+    if (x < col || x >= col + 3 || !edit_has_git_toggle (edit))
+        return FALSE;
+    if (!activate)
+        return TRUE;
+    reply = mc_service_call (
+        "project", "compare-file",
+        g_variant_new_parsed ("{'file': <%@ay>, 'line': <%x>}",
+                              g_variant_new_bytestring (edit->filename),
+                              (gint64) editor_host_get_cursor_line_impl (NULL, edit)),
+        NULL);
+    if (reply == NULL || !g_variant_get_boolean (reply))
+        message (D_NORMAL, _ ("Git"), _ ("There are no Git changes for this file in the project."));
+    g_clear_pointer (&reply, g_variant_unref);
+    return TRUE;
 }
 
 /* --------------------------------------------------------------------------------------------- */

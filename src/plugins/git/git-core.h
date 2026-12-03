@@ -20,7 +20,8 @@ typedef struct
 {
     GString *out;
     GString *err;
-    int status; /* the exit code, -1 when git did not run or was killed */
+    int status;         /* the exit code, -1 when git did not run or was killed */
+    gboolean truncated; /* the output limit was exceeded */
 } git_output_t;
 
 /* A file of the status: in the index (@code the X of git status) or in the work tree (the Y) */
@@ -108,6 +109,8 @@ gboolean git_signs_commits (const char *root);
    none); FALSE when it could not be started.  Free @output with git_output_clear() */
 gboolean git_run (const char *root, const char *const *args, const char *const *env,
                   git_output_t *output);
+gboolean git_run_limited (const char *root, const char *const *args, gsize limit,
+                          git_output_t *output);
 void git_output_clear (git_output_t *output);
 /* What git said of the failure: its errors, else its output, else the exit code */
 char *git_output_error (const git_output_t *output);
@@ -242,6 +245,15 @@ gboolean git_ref_match (const git_ref_t *ref, char *const *words, gboolean own, 
 char **git_filter_words (const char *filter);
 /* How long ago @time was at @now, "3 days ago" */
 char *git_age (gint64 now, gint64 time);
+
+/* The ranges of a hunk header, "@@ -a,b +c,d @@": the first line and the count of the old lines
+   in @old_line and @old_count, of the new ones in @new_line and @new_count; a count left out is
+   1.  FALSE when @text is no such header */
+gboolean git_parse_hunk (const char *text, int *old_line, int *old_count, int *new_line,
+                         int *new_count);
+/* Where line @line of the old file is in the new one, by the hunks of their diff @diff; a line
+   changed in a hunk, the first new line of it, or the line it was after when the hunk deleted it */
+int git_hunks_map_line (const char *diff, int line);
 
 /*** inline functions ****************************************************************************/
 

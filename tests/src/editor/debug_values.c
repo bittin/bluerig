@@ -134,6 +134,14 @@ debug_session_show (void *data, void *edit)
     return MC_EPR_OK;
 }
 
+mc_ep_result_t
+debug_session_ask (void *data, void *edit)
+{
+    (void) data;
+    (void) edit;
+    return MC_EPR_OK;
+}
+
 gboolean
 debug_require_project (debugger_t *debug, void *edit)
 {

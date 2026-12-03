@@ -106,6 +106,114 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* A click at column @x of the tabs */
+static void
+tabset_click (WTabset *t, int x)
+{
+    mouse_event_t event;
+
+    memset (&event, 0, sizeof (event));
+    event.msg = MSG_MOUSE_DOWN;
+    event.x = x;
+    event.buttons = GPM_B_LEFT;
+    event.count = GPM_SINGLE;
+    WIDGET (t)->mouse_callback (WIDGET (t), MSG_MOUSE_DOWN, &event);
+}
+
+/* Tabs: side by side, the current one in the color of a selection, arrows when they do not fit */
+START_TEST (test_tabset)
+{
+    static const char *const labels[] = { "&Params", "&Headers", "&Body", "&Auth", NULL };
+    WTabset *wide, *narrow;
+    int row, col;
+
+    wide = tabset_new (2, 2, 50, labels);
+    narrow = tabset_new (4, 2, 30, labels);
+    group_add_widget (GROUP (dlg), wide);
+    group_add_widget (GROUP (dlg), narrow);
+    tabset_set_note (wide, 1, "2");
+    dlg_init (dlg);
+    widget_select (WIDGET (wide));
+
+    // side by side, from the first column of the widget
+    ck_found ("[ Params ][ Headers 2 ][ Body ][ Auth ]", &row, &col);
+    ck_assert_int_eq (row, AT_Y (2));
+    ck_assert_int_eq (col, AT_X (2));
+    ck_assert_int_eq (screen_color (AT_Y (2), AT_X (2)), dialog_colors[DLG_COLOR_SELECTED_FOCUS]);
+    ck_assert_int_eq (screen_color (AT_Y (2), AT_X (12)), dialog_colors[DLG_COLOR_NORMAL]);
+
+    // Right: the next one is current
+    dlg_process_event (dlg, KEY_RIGHT, NULL);
+    ck_assert_int_eq (tabset_get_current (wide), 1);
+    ck_assert_int_eq (screen_color (AT_Y (2), AT_X (12)), dialog_colors[DLG_COLOR_SELECTED_FOCUS]);
+
+    // 37 columns of tabs in 30: the arrows, and what fits between them
+    ck_found ("[<] [ Params ][ Headers ]  [>]", &row, &col);
+    ck_assert_int_eq (row, AT_Y (4));
+    ck_assert_int_eq (col, AT_X (2));
+
+    // [>] shows the tabs past the current one and they stay through a redraw
+    tabset_click (narrow, 29);
+    widget_draw (WIDGET (dlg));
+    ck_found ("[<] [ Headers ][ Body ]    [>]", &row, &col);
+    ck_assert_int_eq (row, AT_Y (4));
+    ck_assert_int_eq (tabset_get_current (narrow), 0);
+    tabset_click (narrow, 29);
+    tabset_click (narrow, 29);
+    widget_draw (WIDGET (dlg));
+    ck_found ("[<] [ Body ][ Auth ]       [>]", &row, &col);
+    ck_assert_int_eq (row, AT_Y (4));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Tabs too narrow for their arrows draw nothing outside the widget */
+START_TEST (test_tabset_narrow)
+{
+    static const char *const labels[] = { "&Params", "&Headers", NULL };
+    WTabset *tiny;
+    char *before, *after;
+    int row, col;
+
+    tiny = tabset_new (2, 10, 2, labels);
+    group_add_widget (GROUP (dlg), tiny);
+    dlg_init (dlg);
+    before = screen_text (AT_Y (2), AT_X (2), 8);
+    after = screen_text (AT_Y (2), AT_X (12), 20);
+    ck_assert_str_eq (g_strstrip (before), "");
+    ck_assert_str_eq (g_strstrip (after), "");
+    g_free (before);
+    g_free (after);
+
+    // the cursor stays inside it
+    send_message (tiny, NULL, MSG_CURSOR, 0, NULL);
+    tty_getyx (&row, &col);
+    ck_assert_int_eq (row, AT_Y (2));
+    ck_assert_int_ge (col, AT_X (10));
+    ck_assert_int_lt (col, AT_X (12));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Titles shown as they are: "&" is a character, not a hotkey */
+START_TEST (test_tabset_plain)
+{
+    static const char *const labels[] = { "/tmp/R&D", "log", NULL };
+    WTabset *plain;
+    int row, col;
+
+    plain = tabset_new_plain (2, 2, 40, labels);
+    group_add_widget (GROUP (dlg), plain);
+    dlg_init (dlg);
+    ck_found ("[ /tmp/R&D ][ log ]", &row, &col);
+    ck_assert_int_eq (row, AT_Y (2));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Radio buttons: the arrows move the cursor, the space chooses */
 START_TEST (test_radio)
 {
@@ -270,6 +378,9 @@ main (void)
     // Add new tests here: ***************
     tcase_add_test (tc_core, test_check);
     tcase_add_test (tc_core, test_radio);
+    tcase_add_test (tc_core, test_tabset);
+    tcase_add_test (tc_core, test_tabset_narrow);
+    tcase_add_test (tc_core, test_tabset_plain);
     tcase_add_test (tc_core, test_listbox);
     tcase_add_test (tc_core, test_gauge);
     tcase_add_test (tc_core, test_lines);

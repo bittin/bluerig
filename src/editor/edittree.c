@@ -66,9 +66,33 @@ edit_tree_body_lines (const edit_tree_t *tree)
 /* The column of the mark of the row of @depth in the window: a column of room, then two for each
    level */
 static int
-edit_tree_mark_col (int depth)
+edit_tree_mark_col (const edit_tree_t *tree, int depth)
 {
-    return 2 + depth * 2;
+    return 2 + tree->prefix_cols + depth * 2;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static int
+edit_tree_filter_col (const edit_tree_t *tree)
+{
+    return CONST_WIDGET (tree)->rect.cols - 12;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+edit_tree_title_click (WEditWindow *win, int x, gboolean activate)
+{
+    edit_tree_t *tree = (edit_tree_t *) win;
+    const int col = edit_tree_filter_col (tree);
+
+    if (x < col || x >= col + 3 || tree->title_filter == NULL
+        || tree->title_filter (tree, FALSE) < 0)
+        return FALSE;
+    if (activate)
+        (void) tree->title_filter (tree, TRUE);
+    return TRUE;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -80,6 +104,9 @@ edit_tree_draw (edit_tree_t *tree)
     Widget *w = WIDGET (tree);
     const gboolean focused = widget_get_state (w, WST_FOCUSED);
     const int color = edit_window_frame_color (win, focused);
+    const int filter =
+        win->fullscreen == 0 && tree->title_filter != NULL ? tree->title_filter (tree, FALSE) : -1;
+    const int title_width = filter >= 0 ? edit_tree_filter_col (tree) - 4 : w->rect.cols - 10;
     const int lines = edit_tree_body_lines (tree);
     const int width = MAX (0, w->rect.cols - 2);
     const guint count = mctree_view_row_count (tree->view);
@@ -93,7 +120,13 @@ edit_tree_draw (edit_tree_t *tree)
     edit_window_draw_frame (win, color, focused);
     tty_setcolor (color);
     widget_gotoyx (w, 0, 2);
-    tty_printf ("[%s]", str_term_trim (tree->title, MAX (0, w->rect.cols - 10)));
+    tty_printf ("[%s]", str_term_trim (tree->title, MAX (0, title_width)));
+    if (filter >= 0)
+    {
+        tty_setcolor (filter != 0 ? EDITOR_MARKED_COLOR : color);
+        widget_gotoyx (w, 0, edit_tree_filter_col (tree));
+        tty_printf ("[%s]", tree->title_filter_glyph);
+    }
     edit_window_draw_icons (win, color);
 
     for (row = 0; row < lines; row++)
@@ -114,13 +147,15 @@ edit_tree_draw (edit_tree_t *tree)
             const mctree_visible_row_t *r =
                 &g_array_index (tree->view->rows, mctree_visible_row_t, index);
             const mctree_node_t *node = r->node;
-            const int lead = edit_tree_mark_col (r->depth) - 1;
+            const int lead = edit_tree_mark_col (tree, r->depth) - 1;
             GString *mark = g_string_new (NULL);
             GString *name = g_string_new (NULL);
             GString *info = g_string_new (NULL);
             GString *icon = g_string_new (NULL);
             int room, info_cols, mark_cols, icon_cols, row_color, name_color = -1, info_color = -1;
-            int icon_color = -1;
+            int icon_color = -1, prefix_color = -1;
+            const char *prefix =
+                tree->prefix_cols > 0 ? tree->prefix (tree, node, &prefix_color) : NULL;
 
             // a node that does not open has room of a mark, as in the tree of the project
             if (mctree_node_expandable (node))
@@ -143,14 +178,14 @@ edit_tree_draw (edit_tree_t *tree)
             // opened, its children are read
             if (node->expanded && node->lazy)
                 g_string_append (name, " ...");
-            if (index == tree->view->cursor && focused)
+            if (index == tree->view->cursor && (focused || tree->show_unfocused_cursor))
             {
                 row_color = edit_tree_cursor_color ();
                 tty_setcolor (row_color);
                 tty_draw_hline (w->rect.y + row + 1, w->rect.x + 1, ' ', width);
                 if (tree->ops->cursor_colors != NULL)
                     tree->ops->cursor_colors (tree, node, &name_color, &info_color);
-                icon_color = -1;
+                icon_color = prefix_color = -1;
             }
             else
             {
@@ -166,7 +201,14 @@ edit_tree_draw (edit_tree_t *tree)
                 if (tree->ops->colors != NULL)
                     tree->ops->colors (tree, node, &name_color, &info_color);
             }
-            widget_gotoyx (w, row + 1, 1 + lead);
+            if (prefix != NULL && width > 0)
+            {
+                tty_setcolor (prefix_color >= 0 ? prefix_color : row_color);
+                widget_gotoyx (w, row + 1, 1);
+                tty_print_string (str_fit_to_term (prefix, MIN (width, tree->prefix_cols), J_LEFT));
+            }
+            if (lead < width)
+                widget_gotoyx (w, row + 1, 1 + lead);
             // the name at the left, what there is to know of it at the right, when both fit
             // a column of room at the right too
             room = width - lead - 1;
@@ -298,6 +340,8 @@ edit_tree_key (edit_tree_t *tree, int key)
             return FALSE;
         break;
     }
+    if (tree->selection_changed != NULL && node != mctree_view_current_node (view))
+        tree->selection_changed (tree);
     widget_draw (WIDGET (tree));
     return TRUE;
 }
@@ -382,6 +426,7 @@ edit_tree_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void 
         mctree_view_free (tree->view);
         g_free (tree->glyph_closed);
         g_free (tree->glyph_open);
+        g_free (tree->title_filter_glyph);
         g_free (tree->title);
         g_free (tree->message);
         return group_default_callback (w, sender, msg, parm, data);
@@ -408,14 +453,18 @@ edit_tree_mouse (Widget *w, mouse_msg_t msg, mouse_event_t *event)
         {
             const mctree_visible_row_t *r =
                 &g_array_index (view->rows, mctree_visible_row_t, index);
-            const int mark = edit_tree_mark_col (r->depth);
+            const int mark = edit_tree_mark_col (tree, r->depth);
             const char *glyph = r->node->expanded ? tree->glyph_open : tree->glyph_closed;
+
+            const gboolean moved = index != view->cursor;
 
             mctree_view_move (view, index - view->cursor);
             // a click on the mark of a node opens or closes it
             if (mctree_node_expandable (r->node) && event->x >= mark
                 && event->x < mark + str_term_width1 (glyph))
                 (void) mctree_view_toggle_current (view);
+            if (moved && tree->selection_changed != NULL)
+                tree->selection_changed (tree);
         }
         widget_draw (w);
         break;
@@ -475,6 +524,7 @@ static const edit_window_class_t edit_tree_class = {
     .min_cols = 16,
     .vbar = TRUE,
     .scrolled = edit_tree_scrolled,
+    .title_click = edit_tree_title_click,
 };
 
 /* --------------------------------------------------------------------------------------------- */

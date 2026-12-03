@@ -349,7 +349,8 @@ edit_status_window (WEdit *edit)
     int cols = w->rect.cols;
     char *indicator = mc_runtime_ui_indicators_compose ("editor", MIN (24, MAX (0, cols / 3)));
     int indicator_len = (int) str_term_width1 (indicator);
-    const int right_reserved = 8 + (indicator_len > 0 ? indicator_len + 1 : 0);
+    const int right_reserved =
+        8 + (edit_has_git_toggle (edit) ? 4 : 0) + (indicator_len > 0 ? indicator_len + 1 : 0);
 
     tty_setcolor (STATUSBAR_COLOR);
 
@@ -1332,6 +1333,8 @@ edit_status (WEdit *edit, gboolean active)
     {
         edit_window_draw_frame (win, color, active);
         edit_status_window (edit);
+        if (edit_has_git_toggle (edit))
+            edit_window_draw_git_toggle (win, color);
         edit_set_scrollbars (edit);
         edit_window_draw_bars (EDIT_WINDOW (edit), color);
     }

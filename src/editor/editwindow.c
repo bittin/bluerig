@@ -660,9 +660,9 @@ drag_end (WEditWindow *win, gboolean keep)
     win->drag_own = 0;
     win->drag_own_dx = win->drag_own_dy = 0;
 
-    // a window of a dock moved leaves it; resized, the dock takes its size
+    // The dock applies the drop position or the new size.
     if (keep && !rects_are_equal (&w->rect, &win->drag_rect)
-        && edit_dock_side (win) != EDIT_DOCK_NONE)
+        && (moved || edit_dock_side (win) != EDIT_DOCK_NONE))
         edit_dock_dragged (win, moved);
 }
 
@@ -892,8 +892,9 @@ edit_window_mouse_callback (Widget *w, mouse_msg_t msg, mouse_event_t *event)
                 ;  // do nothing (see MSG_MOUSE_CLICK)
             else if (edit_dock_tab_click (win, event->x))
                 ;  // a tab of the bottom: seen
-            else if (win->klass->title_click != NULL && win->klass->title_click (win, event->x))
-                ;  // something of the class in the title: a tab of its own
+            else if (win->klass->title_click != NULL
+                     && win->klass->title_click (win, event->x, FALSE))
+                ;  // the class control activates on click
             else
             {
                 // start window move
@@ -918,6 +919,9 @@ edit_window_mouse_callback (Widget *w, mouse_msg_t msg, mouse_event_t *event)
                 send_message (w->owner, NULL, MSG_ACTION, CK_Close, NULL);
             else if (event->x >= toggle_fullscreen_x - 1 && event->x <= toggle_fullscreen_x + 1)
                 edit_window_toggle_fullscreen (win);
+            else if (win->klass->title_click != NULL
+                     && win->klass->title_click (win, event->x, TRUE))
+                return;
             else if (event->count == GPM_DOUBLE)
                 // double click on top line (toggle fullscreen)
                 edit_window_toggle_fullscreen (win);
@@ -1136,6 +1140,20 @@ edit_window_destroy (WEditWindow *win)
     drag_end (win, TRUE);
     // the others of its dock take its room
     (void) edit_dock_remove (win);
+    if (g != NULL)
+    {
+        WButtonBar *bb = buttonbar_find (DIALOG (g));
+
+        // When the last window closes there is no new focus to replace its labels.
+        if (bb != NULL)
+        {
+            for (guint i = 0; i < G_N_ELEMENTS (bb->labels); i++)
+                if (bb->labels[i].receiver == w)
+                    buttonbar_clear_label (bb, i + 1, NULL);
+            if (bb->mod_receiver == w)
+                buttonbar_set_modifier_labels (bb, NULL, NULL, NULL, NULL);
+        }
+    }
     group_remove_widget (w);
     widget_destroy (w);
 
@@ -1928,13 +1946,35 @@ edit_window_draw_frame (const WEditWindow *win, int color, gboolean active)
     tty_setcolor (color);
     // draw double frame for active window if skin supports that
     tty_draw_box (w->rect.y, w->rect.x, w->rect.lines, w->rect.cols, !active);
-    // draw a drag marker
+    edit_window_draw_resize_handle (win);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+void
+edit_window_draw_resize_handle (const WEditWindow *win)
+{
+    const Widget *w = CONST_WIDGET (win);
+
     if (win->drag_state == EDIT_WINDOW_DRAG_NONE)
     {
         tty_setcolor (EDITOR_FRAME_DRAG_COLOR);
         widget_gotoyx (w, w->rect.lines - 1, w->rect.cols - 1);
         tty_print_char (mc_tty_frm[MC_TTY_FRM_RIGHTBOTTOM]);
     }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+void
+edit_window_draw_git_toggle (const WEditWindow *win, int color)
+{
+    const Widget *w = CONST_WIDGET (win);
+    char *glyph = mc_skin_get ("widget-editor", "git-diff-char", "\xce\x94");
+
+    tty_setcolor (color);
+    widget_gotoyx (w, 0, EDIT_WINDOW_GIT_TOGGLE_COL (w->rect.cols));
+    tty_printf ("[%s]", str_term_width1 (glyph) == 1 ? glyph : "D");
+    g_free (glyph);
 }
 
 /* --------------------------------------------------------------------------------------------- */

@@ -88,10 +88,8 @@ typedef struct
     /* A scrollbar has moved: the view goes to pos, as near as it can, and the class gives the
        bars the range again (edit_window_set_scroll ()).  NULL for a window without bars */
     void (*scrolled) (WEditWindow *win, gboolean vertical, long pos);
-    /* A click at column x of the title, the top line of the frame, where the frame has nothing of
-       its own: TRUE when the class takes it (a tab of its own); else the window is moved.  NULL
-       for a window whose title is the frame's alone */
-    gboolean (*title_click) (WEditWindow *win, int x);
+    /* TRUE if column x of the title is a class control. Act on it only when activate is TRUE. */
+    gboolean (*title_click) (WEditWindow *win, int x, gboolean activate);
 } edit_window_class_t;
 
 struct WEditWindow
@@ -189,6 +187,9 @@ void edit_window_toggle_fullscreen (WEditWindow *win);
 
 int edit_window_frame_color (const WEditWindow *win, gboolean active);
 void edit_window_draw_frame (const WEditWindow *win, int color, gboolean active);
+void edit_window_draw_resize_handle (const WEditWindow *win);
+#define EDIT_WINDOW_GIT_TOGGLE_COL(cols) ((cols) - 12)
+void edit_window_draw_git_toggle (const WEditWindow *win, int color);
 void edit_window_draw_icons (const WEditWindow *win, int color);
 
 void edit_window_list (const WDialog *h);

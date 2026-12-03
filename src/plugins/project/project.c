@@ -130,6 +130,29 @@ enum
     PROJECT_ACT_CLOSE_PROJECT
 };
 
+enum
+{
+    PROJECT_GIT_MARK_COLS = 2
+};
+
+static const struct
+{
+    char code;
+    const char *key;
+    const char *glyph;
+    const char *color;
+} project_git_marks[] = {
+    { '*', "git-directory", "\xe2\x97\x8f", "yellow" },
+    { 'M', "git-modified", "M", "yellow" },
+    { 'D', "git-deleted", "D", "brightred" },
+    { 'A', "git-added", "A", "green" },
+    { 'R', "git-renamed", "R", "cyan" },
+    { 'C', "git-copied", "C", "cyan" },
+    { 'T', "git-typechange", "T", "yellow" },
+    { 'U', "git-conflict", "U", "brightred" },
+    { '?', "git-untracked", "?", "cyan" },
+};
+
 typedef struct
 {
     mc_editor_host_t *host;
@@ -148,6 +171,12 @@ typedef struct
     // files in it all together, from the plugin coverage while it shows the coverage; NULL for none
     GHashTable *coverage;
     guint coverage_signal;
+    GHashTable *git_files;
+    GHashTable *git_dirs;
+    GPtrArray *git_changed;
+    guint git_signal;
+    gboolean git_only;
+    char *git_tree_cursor;
     // what the list chose, opened once its dialog is gone
     char *open_file;
     long open_line;
@@ -165,6 +194,10 @@ typedef struct
     // what a file or a symbol is, from project-marks.ini: "n:name", "e:ext", "s:stem", "k:kind"
     GHashTable *marks;
     int icon_colors[PROJECT_ICON_COUNT];
+    char *git_mark_glyphs[G_N_ELEMENTS (project_git_marks)];
+    int git_mark_colors[G_N_ELEMENTS (project_git_marks)];
+    // Two single-cell UTF-8 glyphs and a terminator, reused during drawing.
+    char git_prefix[PROJECT_GIT_MARK_COLS * 4 + 1];
 } project_t;
 
 /* the lines or the size of a file at the right of the tree, kept till the file changes */
@@ -211,9 +244,12 @@ typedef struct
 /*** forward declarations (file scope functions) *************************************************/
 
 static void project_coverage_read (project_t *project);
+static void project_git_read (project_t *project);
 static void project_tree_close (project_t *project);
 
 static void project_tree_rebuild (project_t *project, gboolean keep);
+static int project_tree_title_filter (edit_tree_t *tree, gboolean toggle);
+static void project_tree_selection_changed (edit_tree_t *tree);
 static void project_tree_reveal (project_t *project, const char *file);
 
 /*** file scope variables ************************************************************************/
@@ -272,15 +308,21 @@ project_node_free (gpointer p)
 
 /* The name of a file of the project, relative to the root; NULL for one outside */
 static const char *
-project_relative (const project_t *project, const char *file)
+project_path_under_root (const char *root, const char *file)
 {
-    const gsize len = project->root != NULL ? strlen (project->root) : 0;
+    const gsize len = root != NULL ? strlen (root) : 0;
 
-    if (file == NULL || len == 0 || strncmp (file, project->root, len) != 0)
+    if (file == NULL || len == 0 || strncmp (file, root, len) != 0)
         return NULL;
-    if (project->root[len - 1] == '/')
+    if (root[len - 1] == '/')
         return file + len;
     return file[len] == '/' ? file + len + 1 : NULL;
+}
+
+static const char *
+project_relative (const project_t *project, const char *file)
+{
+    return project_path_under_root (project->root, file);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -409,12 +451,14 @@ project_set_root (project_t *project, const char *root, gboolean chosen)
     project->root = g_strdup (root);
     project->root_chosen = chosen;
     project->closed = FALSE;
+    g_clear_pointer (&project->git_tree_cursor, g_free);
     project_files_drop (project);
     project_recent_load (project);
     // the shares by the names from the new root
     project_coverage_read (project);
     if (project->tree != NULL)
     {
+        project_git_read (project);
         (void) project_files (project);
         project_tree_rebuild (project, FALSE);
     }
@@ -481,6 +525,8 @@ project_file_seen (project_t *project, void *edit)
         project_recent_save (project);
     }
     project_tree_reveal (project, file);
+    if (project->tree != NULL && project_relative (project, file) != NULL)
+        project_tree_selection_changed (project->tree);
     g_free (file);
 }
 
@@ -932,7 +978,7 @@ project_tree_children (mctree_model_t *model, mctree_node_t *node, void *user_da
     project_t *project = (project_t *) user_data;
     const char *dir = node->data != NULL ? ((const project_node_t *) node->data)->rel : "";
     const gsize dir_len = strlen (dir);
-    const GPtrArray *files = project->files;
+    const GPtrArray *files = project->git_only ? project->git_changed : project->files;
     GPtrArray *children = g_ptr_array_new ();
     GHashTable *seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
     guint i;
@@ -1010,8 +1056,8 @@ project_tree_title (const project_t *project)
         return g_strdup (_ ("Project"));
     if (home_len > 1 && strncmp (root, home, home_len) == 0
         && (root[home_len] == '/' || root[home_len] == '\0'))
-        return g_strdup_printf ("~%s", root + home_len);
-    return g_strdup (root);
+        return g_strdup_printf ("~%s%s", root + home_len, project->git_only ? " *" : "");
+    return g_strdup_printf ("%s%s", root, project->git_only ? " *" : "");
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1242,6 +1288,7 @@ project_symbol_icon (project_t *project, const char *kind)
 static void
 project_icons_load (project_t *project)
 {
+    const gboolean utf8 = str_isutf8 (str_detect_termencoding ());
     int i;
 
     for (i = 1; i < PROJECT_ICON_COUNT; i++)
@@ -1256,6 +1303,27 @@ project_icons_load (project_t *project)
         g_free (fg);
         g_free (key);
     }
+
+    for (guint j = 0; j < G_N_ELEMENTS (project_git_marks); j++)
+    {
+        const char *fallback = project_git_marks[j].glyph;
+        char *key = g_strconcat (project_git_marks[j].key, "-char", (char *) NULL);
+        char *glyph = mc_skin_get ("project", key, fallback);
+        char *fg = mc_skin_get ("project", project_git_marks[j].key, project_git_marks[j].color);
+
+        if (strlen (glyph) > 4 || str_term_width1 (glyph) != 1
+            || (!utf8 && !g_str_is_ascii (glyph)))
+        {
+            g_free (glyph);
+            glyph = utf8 ? g_strdup (fallback) : g_strndup (&project_git_marks[j].code, 1);
+        }
+        g_free (project->git_mark_glyphs[j]);
+        project->git_mark_glyphs[j] = glyph;
+        project->git_mark_colors[j] =
+            *fg != '\0' ? mc_skin_color_on ("editor", "_default_", fg) : -1;
+        g_free (fg);
+        g_free (key);
+    }
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1267,6 +1335,8 @@ project_icons_free (project_t *project)
 
     for (i = 0; i < PROJECT_ICON_COUNT; i++)
         g_clear_pointer (&project->icons[i], g_free);
+    for (guint j = 0; j < G_N_ELEMENTS (project_git_marks); j++)
+        g_clear_pointer (&project->git_mark_glyphs[j], g_free);
     g_clear_pointer (&project->marks, g_hash_table_destroy);
 }
 
@@ -1399,6 +1469,79 @@ project_file_size_known (const project_t *project, const char *rel)
 
 /* --------------------------------------------------------------------------------------------- */
 
+static void
+project_tree_selection_changed (edit_tree_t *tree)
+{
+    project_t *project = tree->data;
+    const mctree_node_t *node = edit_tree_current (tree);
+    const project_node_t *entry = node != NULL ? node->data : NULL;
+    GVariant *reply;
+    char *root, *file;
+
+    tree->show_unfocused_cursor = FALSE;
+    if (entry == NULL || entry->dir || entry->rel == NULL || project->git_files == NULL
+        || !g_hash_table_contains (project->git_files, entry->rel)
+        || project->host->service_call == NULL)
+        return;
+
+    root = realpath (project->root, NULL);
+    file = g_build_filename (root != NULL ? root : project->root, entry->rel, (char *) NULL);
+    reply = project->host->service_call (
+        project->host, "git", "select-status-file",
+        g_variant_new_parsed ("{'file': <%@ay>, 'project-dock': <%t>}",
+                              g_variant_new_bytestring (file), (guint64) WIDGET (tree)->id),
+        NULL);
+    if (reply != NULL)
+    {
+        tree->show_unfocused_cursor = g_variant_get_boolean (reply);
+        g_variant_unref (reply);
+    }
+    g_free (file);
+    free (root);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static const char *
+project_tree_git_prefix (edit_tree_t *tree, const mctree_node_t *node, int *color)
+{
+    project_t *project = tree->data;
+    const project_node_t *data = node->data;
+    const char *status;
+    char *out = project->git_prefix;
+
+    if (project->git_files == NULL || data == NULL || data->rel == NULL || data->symbol >= 0)
+        return NULL;
+
+    status = data->dir ? (g_hash_table_contains (project->git_dirs, data->rel) ? "*" : NULL)
+                       : g_hash_table_lookup (project->git_files, data->rel);
+    if (status == NULL)
+        return NULL;
+
+    for (; *status != '\0'; status++)
+    {
+        guint i;
+
+        if (*status == ' ')
+            continue;
+        for (i = 0; i < G_N_ELEMENTS (project_git_marks); i++)
+            if (project_git_marks[i].code == *status)
+                break;
+        if (i == G_N_ELEMENTS (project_git_marks))
+            *out++ = *status;
+        else
+        {
+            if (out == project->git_prefix)
+                *color = project->git_mark_colors[i];
+            out = g_stpcpy (out, project->git_mark_glyphs[i]);
+        }
+    }
+    *out = '\0';
+    return project->git_prefix;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* The row of a node: a directory with a slash after its name; a file with its lines at the
    right, or its size */
 static void
@@ -1522,7 +1665,9 @@ project_tree_activate (edit_tree_t *tree, mctree_node_t *node)
     {
         char *file = g_build_filename (project->root, data->rel, (char *) NULL);
 
-        (void) project->host->open_file (project->host, file);
+        if (!project->git_only || g_file_test (file, G_FILE_TEST_EXISTS)
+            || g_file_test (file, G_FILE_TEST_IS_SYMLINK))
+            (void) project->host->open_file (project->host, file);
         g_free (file);
     }
     return TRUE;
@@ -1585,6 +1730,7 @@ project_tree_closed (edit_tree_t *tree)
     project->tree = NULL;
     g_clear_pointer (&project->model, mctree_model_free);
     g_clear_pointer (&project->paths, g_hash_table_destroy);
+    g_clear_pointer (&project->git_tree_cursor, g_free);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1611,6 +1757,23 @@ project_tree_close (project_t *project)
 /* --------------------------------------------------------------------------------------------- */
 
 /* Alt-1: the tree comes, takes the focus, and goes */
+static gboolean
+project_tree_return_from_git (project_t *project)
+{
+    GVariant *reply;
+
+    if (project->tree == NULL || widget_get_state (WIDGET (project->tree), WST_VISIBLE)
+        || project->host->service_call == NULL)
+        return FALSE;
+    reply = project->host->service_call (project->host, "git", "return-project", NULL, NULL);
+    if (reply == NULL)
+        return FALSE;
+    g_variant_unref (reply);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void
 project_tree_toggle (project_t *project)
 {
@@ -1618,6 +1781,8 @@ project_tree_toggle (project_t *project)
     void *top_file;
     char *title;
 
+    if (project_tree_return_from_git (project))
+        return;
     if (project->tree != NULL)
     {
         if (project->host->window_current (project->host) == project->tree)
@@ -1635,9 +1800,23 @@ project_tree_toggle (project_t *project)
 
     top_file = project->host->window_top_file (project->host);
     project->host->window_area (project->host, &area);
+    project_git_read (project);
     title = project_tree_title (project);
     project_icons_load (project);
     project->tree = edit_tree_new (title, &project_tree_ops, project);
+    project->tree->prefix = project_tree_git_prefix;
+    project->tree->selection_changed = project_tree_selection_changed;
+    project->tree->title_filter = project_tree_title_filter;
+    project->tree->title_filter_glyph =
+        mc_skin_get ("widget-editor", "project-filter-char", "\xe2\x89\xa0");
+    if (str_term_width1 (project->tree->title_filter_glyph) != 1
+        || (!str_isutf8 (str_detect_termencoding ())
+            && !g_str_is_ascii (project->tree->title_filter_glyph)))
+    {
+        g_free (project->tree->title_filter_glyph);
+        project->tree->title_filter_glyph = g_strdup ("#");
+    }
+    project->tree->prefix_cols = project->git_files != NULL ? PROJECT_GIT_MARK_COLS : 0;
     g_free (title);
     project->host->window_add (project->host, project->tree);
     // the column at the right, the panel of the debugger under it
@@ -2553,6 +2732,16 @@ project_handle_event (void *data, void *edit, int event_id, void *payload)
         project_outline_cursor (project, edit);
     else if (event_id == MC_EP_EVENT_FILE_SAVED || event_id == MC_EP_EVENT_FILE_RENAMED)
     {
+        if (project->tree != NULL)
+        {
+            const gboolean was_filtered = project->git_only;
+
+            project_git_read (project);
+            if (was_filtered)
+                project_tree_rebuild (project, TRUE);
+            else
+                widget_draw (WIDGET (project->tree));
+        }
         // a file new to the project: listed again
         if (payload != NULL && !project_files_have (project, (const char *) payload))
         {
@@ -2596,6 +2785,88 @@ project_act_tree (void *data, void *edit)
 {
     return project_run_command (data, PROJECT_CMD_TREE, edit) ? MC_EPR_OK : MC_EPR_FAILED;
 }
+
+static mc_ep_result_t
+project_toggle_changed_files (project_t *project)
+{
+    if (project->tree == NULL)
+        project_tree_toggle (project);
+    else
+        project_git_read (project);
+    if (project->tree == NULL || project->git_files == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    project->git_only = !project->git_only;
+    if (project->git_only)
+    {
+        const mctree_node_t *node = edit_tree_current (project->tree);
+
+        g_free (project->git_tree_cursor);
+        project->git_tree_cursor = node != NULL ? mctree_node_path (node) : NULL;
+    }
+    project_tree_rebuild (project, TRUE);
+    if (!project->git_only && project->git_tree_cursor != NULL)
+    {
+        (void) mctree_view_goto_path (project->tree->view, project->git_tree_cursor);
+        g_clear_pointer (&project->git_tree_cursor, g_free);
+    }
+    project->host->window_show (project->host, project->tree);
+    return MC_EPR_OK;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static int
+project_tree_title_filter (edit_tree_t *tree, gboolean toggle)
+{
+    project_t *project = tree->data;
+
+    if (toggle)
+        (void) project_toggle_changed_files (project);
+    return project->git_files != NULL ? project->git_only : -1;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static mc_ep_result_t
+project_open_git (project_t *project, const char *method, const char *selection, gint64 line)
+{
+    GVariantDict args;
+    GVariant *reply;
+    gboolean opened;
+
+    if (project->root == NULL || project->host->service_call == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    if (project->tree == NULL)
+        project_tree_toggle (project);
+    g_variant_dict_init (&args, NULL);
+    g_variant_dict_insert_value (&args, "path", g_variant_new_bytestring (project->root));
+    if (project->tree != NULL)
+        g_variant_dict_insert (&args, "project-dock", "t", (guint64) WIDGET (project->tree)->id);
+    if (selection != NULL)
+    {
+        g_variant_dict_insert_value (&args, "selection", g_variant_new_bytestring (selection));
+        g_variant_dict_insert (&args, "focus-diff", "b", TRUE);
+        g_variant_dict_insert (&args, "line", "x", line);
+    }
+    else if (project->tree != NULL
+             && project->host->window_current (project->host) == project->tree)
+    {
+        const mctree_node_t *node = edit_tree_current (project->tree);
+        const project_node_t *entry = node != NULL ? node->data : NULL;
+
+        if (entry != NULL && !entry->dir && entry->rel != NULL)
+            g_variant_dict_insert_value (&args, "selection", g_variant_new_bytestring (entry->rel));
+    }
+    reply = project->host->service_call (project->host, "git", method, g_variant_dict_end (&args),
+                                         NULL);
+    if (reply == NULL)
+        return MC_EPR_NOT_SUPPORTED;
+    opened = g_variant_get_boolean (reply);
+    g_variant_unref (reply);
+    return opened ? MC_EPR_OK : MC_EPR_FAILED;
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 static mc_ep_result_t
 project_act_alternate (void *data, void *edit)
@@ -2700,6 +2971,98 @@ project_call (void *data, const char *method, GVariant *args, GError **error)
     project_t *project = (project_t *) data;
     GVariantDict reply;
 
+    if (strcmp (method, "compare-file") == 0)
+    {
+        const char *file, *selection;
+        gint64 line = 0;
+
+        if (args == NULL || !g_variant_lookup (args, "file", "^&ay", &file))
+            return g_variant_new_boolean (FALSE);
+        selection = project_relative (project, file);
+        if (selection == NULL)
+            return g_variant_new_boolean (FALSE);
+        project_git_read (project);
+        if (project->git_files == NULL || !g_hash_table_contains (project->git_files, selection))
+            return g_variant_new_boolean (FALSE);
+        (void) g_variant_lookup (args, "line", "x", &line);
+        return g_variant_new_boolean (project_open_git (project, "open-status", selection, line)
+                                      == MC_EPR_OK);
+    }
+    if (strcmp (method, "toggle-changed-files") == 0)
+        return g_variant_new_boolean (project_toggle_changed_files (project) == MC_EPR_OK);
+    if (strcmp (method, "git-aside") == 0)
+    {
+        /* the place under the tree: the debugger's while a program is debugged, Git status's
+           the rest of the time; the tree as it is, none opened for it */
+        gboolean aside = FALSE;
+        GVariantDict git_args;
+        GVariant *git_reply;
+        gboolean done = FALSE;
+
+        if (project->tree == NULL || project->root == NULL || args == NULL)
+            return g_variant_new_boolean (FALSE);
+        (void) g_variant_lookup (args, "aside", "b", &aside);
+        g_variant_dict_init (&git_args, NULL);
+        g_variant_dict_insert (&git_args, "project-dock", "t",
+                               (guint64) WIDGET (project->tree)->id);
+        if (!aside)
+        {
+            g_variant_dict_insert_value (&git_args, "path",
+                                         g_variant_new_bytestring (project->root));
+            g_variant_dict_insert (&git_args, "background", "b", TRUE);
+        }
+        git_reply = project->host->service_call (project->host, "git",
+                                                 aside ? "close-docked" : "open-status",
+                                                 g_variant_dict_end (&git_args), NULL);
+        if (git_reply != NULL)
+        {
+            done = g_variant_get_boolean (git_reply);
+            g_variant_unref (git_reply);
+        }
+        return g_variant_new_boolean (done);
+    }
+    if (strcmp (method, "open-status") == 0 || strcmp (method, "open-log") == 0)
+    {
+        const mc_ep_result_t result = project_open_git (project, method, NULL, 0);
+
+        return result != MC_EPR_NOT_SUPPORTED ? g_variant_new_boolean (result == MC_EPR_OK) : NULL;
+    }
+
+    if (strcmp (method, "select-git-file") == 0)
+    {
+        guint64 dock;
+        const char *file;
+        const char *relative;
+        char *root, *path;
+        const mctree_node_t *node;
+        const project_node_t *entry;
+
+        if (project->tree == NULL || project->root == NULL || args == NULL
+            || !g_variant_lookup (args, "project-dock", "t", &dock)
+            || dock != WIDGET (project->tree)->id
+            || !g_variant_lookup (args, "file", "^&ay", &file))
+            return g_variant_new_boolean (FALSE);
+
+        root = realpath (project->root, NULL);
+        relative = project_path_under_root (root != NULL ? root : project->root, file);
+        if (relative == NULL)
+        {
+            free (root);
+            return g_variant_new_boolean (FALSE);
+        }
+        path = g_build_filename (project->root, relative, (char *) NULL);
+        if (project->git_only || g_file_test (path, G_FILE_TEST_EXISTS))
+            project_tree_reveal (project, path);
+        node = edit_tree_current (project->tree);
+        entry = node != NULL ? node->data : NULL;
+        project->tree->show_unfocused_cursor =
+            entry != NULL && !entry->dir && g_strcmp0 (entry->rel, relative) == 0;
+        widget_draw (WIDGET (project->tree));
+        g_free (path);
+        free (root);
+        return g_variant_new_boolean (project->tree->show_unfocused_cursor);
+    }
+
     g_variant_dict_init (&reply, NULL);
     if (strcmp (method, "root") == 0)
     {
@@ -2780,6 +3143,8 @@ project_tree_show (void *data)
 {
     project_t *project = (project_t *) data;
 
+    if (project_tree_return_from_git (project))
+        return;
     if (project->tree != NULL)
         project->host->window_show (project->host, project->tree);
     else
@@ -2907,6 +3272,116 @@ project_coverage_changed (const char *name, const char *signal, GVariant *args, 
 
 /* --------------------------------------------------------------------------------------------- */
 
+static void
+project_git_clear (project_t *project)
+{
+    g_clear_pointer (&project->git_changed, g_ptr_array_unref);
+    g_clear_pointer (&project->git_files, g_hash_table_unref);
+    g_clear_pointer (&project->git_dirs, g_hash_table_unref);
+    if (project->tree != NULL)
+        project->tree->prefix_cols = 0;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+project_git_read (project_t *project)
+{
+    GVariant *reply = NULL, *files;
+    GVariantIter iter;
+    const char *repo, *path;
+    char *real;
+    const char *tree_root;
+    gsize tree_len;
+    guchar code;
+    gboolean staged;
+
+    project_git_clear (project);
+    if (project->root == NULL || project->host->service_call == NULL)
+        goto unavailable;
+    reply = project->host->service_call (
+        project->host, "git", "status",
+        g_variant_new_parsed ("{'path': <%@ay>}", g_variant_new_bytestring (project->root)), NULL);
+    if (reply == NULL || !g_variant_lookup (reply, "root", "^&ay", &repo))
+        goto unavailable;
+    files = g_variant_lookup_value (reply, "files", G_VARIANT_TYPE ("a(ayyb)"));
+    if (files == NULL)
+        goto unavailable;
+
+    project->git_files = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, g_free);
+    project->git_dirs = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+    project->git_changed = g_ptr_array_new ();
+    if (project->tree != NULL)
+        project->tree->prefix_cols = PROJECT_GIT_MARK_COLS;
+    real = realpath (project->root, NULL);
+    tree_root = real != NULL ? real : project->root;
+    tree_len = strlen (tree_root);
+    g_variant_iter_init (&iter, files);
+    while (g_variant_iter_next (&iter, "(^&ayyb)", &path, &code, &staged))
+    {
+        char *absolute = g_build_filename (repo, path, (char *) NULL);
+        if (strncmp (absolute, tree_root, tree_len) == 0
+            && (tree_root[tree_len - 1] == '/' || absolute[tree_len] == '/'))
+        {
+            const char *relative = absolute + tree_len + (tree_root[tree_len - 1] != '/');
+            char *status = g_hash_table_lookup (project->git_files, relative);
+
+            if (status == NULL)
+            {
+                char *key = g_strdup (relative);
+                char *parent = g_path_get_dirname (relative);
+
+                status = g_strdup ("  ");
+                g_hash_table_insert (project->git_files, key, status);
+                g_ptr_array_add (project->git_changed, key);
+                while (strcmp (parent, ".") != 0
+                       && !g_hash_table_contains (project->git_dirs, parent))
+                {
+                    char *next = g_path_get_dirname (parent);
+
+                    g_hash_table_add (project->git_dirs, parent);
+                    parent = next;
+                }
+                g_free (parent);
+            }
+            status[staged ? 0 : 1] = (char) code;
+            if (code == '?' && status[0] == ' ')
+                status[0] = '?';
+        }
+        g_free (absolute);
+    }
+    free (real);
+    g_variant_unref (files);
+    g_variant_unref (reply);
+    return;
+
+unavailable:
+    g_clear_pointer (&reply, g_variant_unref);
+    project->git_only = FALSE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static void
+project_git_changed (const char *name, const char *signal, GVariant *args, void *user_data)
+{
+    project_t *project = (project_t *) user_data;
+
+    (void) name;
+    (void) args;
+    if (strcmp (signal, "changed") != 0 || project->tree == NULL)
+        return;
+    const gboolean was_filtered = project->git_only;
+
+    project_git_read (project);
+    if (was_filtered)
+        project_tree_rebuild (project, TRUE);
+    else
+        widget_draw (WIDGET (project->tree));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void *
 project_open (mc_editor_host_t *host, void *editor_dialog)
 {
@@ -2930,6 +3405,8 @@ project_open (mc_editor_host_t *host, void *editor_dialog)
         project->coverage_signal =
             host->service_connect (host, "coverage", project_coverage_changed, project);
     project_coverage_read (project);
+    if (host->service_connect != NULL)
+        project->git_signal = host->service_connect (host, "git", project_git_changed, project);
     if (host->startup_option (host, "debug") != NULL)
     {
         project_set_root (project, host->startup_option (host, "debug"), TRUE);
@@ -2955,6 +3432,10 @@ project_close (void *data)
     if (project->coverage_signal != 0)
         project->host->service_disconnect (project->host, project->coverage_signal);
     g_clear_pointer (&project->coverage, g_hash_table_destroy);
+    if (project->git_signal != 0)
+        project->host->service_disconnect (project->host, project->git_signal);
+    project_git_clear (project);
+    g_free (project->git_tree_cursor);
     project_icons_free (project);
     if (project->service)
         project->host->service_unregister (project->host, PROJECT_SERVICE);

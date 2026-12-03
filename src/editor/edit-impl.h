@@ -228,6 +228,7 @@ void edit_show_control_chars_cmd (WDialog *h);
 void edit_show_numbers_cmd (WDialog *h);
 void edit_goto_cmd (WEdit *edit);
 gboolean eval_marks (WEdit *edit, off_t *start_mark, off_t *end_mark);
+gboolean edit_has_git_toggle (const WEdit *edit);
 void edit_status (WEdit *edit, gboolean active);
 void edit_execute_key_command (WEdit *edit, long command, int char_for_insertion);
 void edit_update_screen (WEdit *edit);
