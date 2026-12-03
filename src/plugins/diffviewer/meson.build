@@ -1,3 +1,5 @@
+xdiff_dep = subproject('xdiff').get_variable('xdiff_dep')
+
 diffviewer_module = shared_module('diffviewer',
   'diffviewer.c',
   'align3.c',
@@ -6,16 +8,9 @@ diffviewer_module = shared_module('diffviewer',
   'syntax.c',
   'text-lines.c',
   'ydiff.c',
-  'xdiff/xdiffi.c',
-  'xdiff/xemit.c',
-  'xdiff/xhistogram.c',
-  'xdiff/xmerge.c',
-  'xdiff/xpatience.c',
-  'xdiff/xprepare.c',
-  'xdiff/xutils.c',
   name_prefix: '',
   c_args: src_c_args,
-  dependencies: [glib_dep, intl, screen_headers],
+  dependencies: [glib_dep, intl, screen_headers, xdiff_dep],
   install: true,
   install_dir: plugins_dir,
 )

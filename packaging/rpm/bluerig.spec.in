@@ -88,6 +88,8 @@ rm -rf %{buildroot}%{_docdir}/%{name}
 
 %files -f %{name}.lang
 %license COPYING
+# the diffviewer plugin has the xdiff library of git in it
+%license subprojects/xdiff/COPYING.LGPL-2.1 subprojects/xdiff/COPYING.EDL-1.0
 %doc README.md CHANGELOG.md
 %doc doc/LUA_API_REFERENCE.md doc/LUA_PLUGINS.md doc/lua-api.json
 %{_bindir}/bluerig

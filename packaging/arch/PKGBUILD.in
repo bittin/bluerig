@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc='Terminal IDE, a continuation of cooledit'
 arch=('x86_64' 'aarch64')
 url='https://github.com/blue-panels/bluerig'
-license=('GPL-3.0-or-later')
+license=('GPL-3.0-or-later' 'LGPL-2.1-or-later' 'LGPL-3.0-or-later' 'BSD-3-Clause' 'MIT')
 makedepends=('meson' 'pkgconf' 'gettext' 'glib2' 'json-glib' 'slang' 'gpm' 'lua54' 'libx11' 'check')
 options=('!emptydirs')
 source=("bluerig-${pkgver}.tar.gz::${url}/releases/download/bluerig-${pkgver}/bluerig-${pkgver}.tar.gz")
@@ -51,6 +51,10 @@ package_bluerig() {
   rm "${pkgdir}/etc/bluerig/keymap.ini"
   cp "${pkgdir}"/etc/bluerig/keymap{.default,}.ini
   install -Dm644 "bluerig-${pkgver}/COPYING" "${pkgdir}/usr/share/licenses/bluerig/COPYING"
+  # the diffviewer plugin has the xdiff library of git in it
+  install -Dm644 -t "${pkgdir}/usr/share/licenses/bluerig" \
+    "bluerig-${pkgver}/subprojects/xdiff/COPYING.LGPL-2.1" \
+    "bluerig-${pkgver}/subprojects/xdiff/COPYING.EDL-1.0"
   install -Dm644 "bluerig-${pkgver}/CHANGELOG.md" "${pkgdir}/usr/share/doc/bluerig/CHANGELOG.md"
 }
 

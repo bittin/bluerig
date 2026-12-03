@@ -28,7 +28,7 @@
 #include "lib/global.h"
 
 #include "internal.h"
-#include "xdiff/xdiff.h"
+#include "xdiff.h"  // subprojects/xdiff
 
 /*** global variables ****************************************************************************/
 

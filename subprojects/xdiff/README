@@ -1,0 +1,23 @@
+The xdiff library of git, used by the diff viewer to compare files.
+
+Source: https://github.com/git/git, tag v2.56.0
+        (commit a018953688f1b10bddf91bff8747068f5f4746a4), directory xdiff/.
+
+Imported through M-Commander's src/diffviewer/xdiff. It is a Meson
+subproject, built as a static library the diffviewer plugin links. The
+sources keep their upstream formatting: maint/indent.sh formats lib/, src/
+and tests/ only, so a newer xdiff can be compared with git as it is.
+
+Licenses: LibXDiff by Davide Libenzi and the git changes to it are under the
+GNU LGPL 2.1 or later; xhistogram.c is under the Eclipse Distribution License
+1.0 (BSD-3-Clause); git-compat-util.h, written for the diff viewer, is
+under the GNU GPL 3 or later. The notices are in the files and in
+debian/copyright; COPYING.LGPL-2.1 and COPYING.EDL-1.0 have the texts the
+rpm and Arch packages install with the program.
+
+Allocation failures make xdl_diff() fail. An internal check of xdiff that
+fails (BUG() in git) still ends the program through g_error(), as it ends git.
+
+To update: copy xdiff/*.[ch] of a newer git tag over these files, keep
+git-compat-util.h, and fix it if the new files need more from git. Add a new
+.c file to meson.build, and change the tag above and the version there.
