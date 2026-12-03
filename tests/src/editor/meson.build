@@ -158,6 +158,28 @@ test('git_core', executable('git_core', 'git_core.c',
                               meson.project_source_root() / 'misc' / 'git-menu.ini')],
                             dependencies: [glib_dep]), suite: 'src/editor')
 
+# the window Git on the screen of the editor, in a work tree of the test
+if get_option('screen') == 'slang' and have_terminal
+  test('git_window', executable('git_window', 'git_window.c',
+                                '../../../src/plugins/diffviewer/diffviewer.c',
+                                '../../../src/plugins/diffviewer/align3.c',
+                                '../../../src/plugins/diffviewer/compare.c',
+                                '../../../src/plugins/diffviewer/search.c',
+                                '../../../src/plugins/diffviewer/syntax.c',
+                                '../../../src/plugins/diffviewer/text-lines.c',
+                                '../../../src/plugins/diffviewer/ydiff.c',
+                                c_args: test_c_args + [
+                                  '-DTEST_SKIN_DIR="@0@"'.format(
+                                    meson.project_source_root() / 'misc' / 'skins'),
+                                  '-DTEST_SHARE_DIR="@0@"'.format(
+                                    meson.current_source_dir() / '..' / 'fixtures'),
+                                  '-DTEST_MISC_DIR="@0@"'.format(
+                                    meson.project_source_root() / 'misc'),
+                                ],
+                                dependencies: [test_src_deps, terminal_dep, xdiff_dep]),
+       workdir: meson.current_build_dir(), suite: 'src/editor', timeout: 60)
+endif
+
 # the debugger plugin loads only when the program gives it every function it calls
 if have_gmodule and module_symbols_sh.found()
   test('diffviewer_module_symbols', module_symbols_sh, args: [bluerig, diffviewer_module],

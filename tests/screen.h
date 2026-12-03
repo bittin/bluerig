@@ -29,6 +29,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -145,6 +146,19 @@ screen_close (void)
     close (screen_master);
     screen_slave = screen_master = -1;
     str_uninit_strings ();
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* @keys typed on the terminal: a dialog run by the code under test reads them, as it reads the
+   keys of the user */
+static inline void
+screen_type (const char *keys)
+{
+    size_t len = strlen (keys);
+
+    if (write (screen_master, keys, len) != (ssize_t) len)
+        abort ();
 }
 
 /* --------------------------------------------------------------------------------------------- */
