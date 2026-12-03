@@ -80,6 +80,8 @@ if have_gmodule
       workdir: meson.current_build_dir(),
       suite: 'lib')
   endif
+
+  subdir('editor_plugin')
 endif
 
 subdir('mcconfig')
