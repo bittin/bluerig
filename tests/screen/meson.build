@@ -170,3 +170,12 @@ test('editcmd_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the commands of the editor on a text, a table of them
+test('edit_commands',
+  executable('edit_commands', 'edit_commands.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
