@@ -161,3 +161,12 @@ if lua.found()
     suite: 'screen',
     timeout: 60)
 endif
+
+# the commands of the file of the editor: save, save as, sudo, blocks, goto, quit, undo history
+test('editcmd_window',
+  executable('editcmd_window', 'editcmd_window.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
