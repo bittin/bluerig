@@ -22,5 +22,8 @@ int dview_embedded_cells (const WDiff *dview, int side, int row, int from, int t
 int dview_embedded_column_at (const WDiff *dview, int side, int row, int from, int cell);
 /* The cells before the text of a side: the numbers of the lines, the symbols, a space */
 int dview_embedded_gutter (const WDiff *dview);
+/* The text of the side @to with the change on the row @row taken from the other side, and the row
+   where that change starts; NULL when the row is no change */
+GString *dview_embedded_take (const WDiff *dview, int row, int to, int *start);
 
 #endif

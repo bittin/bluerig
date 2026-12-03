@@ -247,6 +247,22 @@ diffviewer_call (void *data, const char *method, GVariant *args, GError **error)
         g_free (text);
         return reply;
     }
+    if (strcmp (method, "take") == 0)
+    {
+        int row, to, start = 0;
+        GString *text;
+        GVariant *bytes;
+
+        if (!g_variant_lookup (args, "row", "i", &row) || !g_variant_lookup (args, "to", "i", &to))
+            return NULL;
+        text = dview_embedded_take (cmp->view, row, to, &start);
+        if (text == NULL)
+            return NULL;
+        bytes =
+            g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, text->str, text->len, sizeof (guint8));
+        g_string_free (text, TRUE);
+        return g_variant_new ("(@ayi)", bytes, start);
+    }
     if (strcmp (method, "choose") == 0)
     {
         int row;

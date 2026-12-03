@@ -228,6 +228,7 @@ struct git_window_t
     char *hint;  // on the bottom of the frame of the list till the next key, NULL when none
     GBytes *merge_index[3];
     GBytes *merge_worktree;
+    GBytes *take_side[2];  // the index and the file of a diff of Not staged, as they were then
     gboolean merge_can_save;
     gboolean merge_dirty;
     char *diff_of;  // what it is the diff of, so that it is not made again

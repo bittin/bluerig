@@ -66,6 +66,9 @@
 
 /*** forward declarations (file scope functions) *************************************************/
 
+static GBytes *git_comparison_blob (git_t *git, const char *revision, const char *path,
+                                    gboolean filters);
+static GBytes *git_comparison_disk (git_t *git, const char *path);
 static gboolean git_diff_set_aside (git_window_t *win);
 
 /*** file scope variables ************************************************************************/
@@ -933,6 +936,8 @@ git_comparison_clear (git_window_t *win)
     g_clear_pointer (&win->merge_worktree, g_bytes_unref);
     for (guint i = 0; i < G_N_ELEMENTS (win->merge_index); i++)
         g_clear_pointer (&win->merge_index[i], g_bytes_unref);
+    for (guint i = 0; i < G_N_ELEMENTS (win->take_side); i++)
+        g_clear_pointer (&win->take_side[i], g_bytes_unref);
     win->merge_can_save = FALSE;
     win->merge_dirty = FALSE;
 }
@@ -1014,6 +1019,10 @@ git_window_buttonbar (git_window_t *win)
     if (win->in_diff)
     {
         buttonbar_set_label_command (bb, 4, _ ("Edit"), KEY_F (4), w);
+        // F5 copies the change from the side of the cursor to the other one, as in mcdiff
+        if (win->tab == GIT_TAB_STATUS && win->list == GIT_LIST_UNSTAGED && git_diff_split (win))
+            buttonbar_set_label_command (bb, 5, win->diff_side == 0 ? _ ("Copy->") : _ ("<-Copy"),
+                                         KEY_F (5), w);
         buttonbar_set_label_command (bb, 7, _ ("Search"), KEY_F (7), w);
         buttonbar_set_label_command (bb, 10, _ ("Close"), KEY_F (10), w);
         widget_draw (WIDGET (bb));
@@ -1541,8 +1550,8 @@ git_diff_cursor_to (git_window_t *win, int row, int col)
         win->diff_top = win->diff_cursor;
     else if (win->diff_cursor >= win->diff_top + body)
         win->diff_top = win->diff_cursor - body + 1;
-    if (win->diff_col < win->diff_left)
     // the cell of the cursor in the view: a wide character takes two
+    if (win->diff_col < win->diff_left)
         win->diff_left = win->diff_col;
     else if (git_diff_cells (win, win->diff_side, win->diff_cursor, win->diff_left,
                              win->diff_col + 1)
@@ -1703,6 +1712,31 @@ git_diff_change (git_window_t *win, gboolean forward)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+/* An editor has @full_path open with edits not saved */
+
+static gboolean
+git_editor_has_edits (git_t *git, const char *full_path)
+{
+    GList *item;
+    gboolean edits = FALSE;
+
+    for (item = GROUP (git->host->host_data)->widgets; !edits && item != NULL; item = item->next)
+        if (edit_widget_is_editor (item->data))
+        {
+            const WEditWindow *window = EDIT_WINDOW (item->data);
+
+            if (window->klass->is_modified != NULL && window->klass->is_modified (window))
+            {
+                char *path = git->host->get_current_file (git->host, item->data);
+
+                edits = g_strcmp0 (path, full_path) == 0;
+                g_free (path);
+            }
+        }
+    return edits;
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 static gboolean
 git_merge_unchanged (git_window_t *win, const char *full_path)
@@ -1711,7 +1745,6 @@ git_merge_unchanged (git_window_t *win, const char *full_path)
     GBytes *current = NULL;
     GBytes *sides[3] = { NULL, NULL, NULL };
     gboolean ok;
-    GList *item;
     guint i;
 
     if (!win->merge_can_save || !git_comparison_conflict (git, win->merge_path, sides))
@@ -1728,21 +1761,7 @@ git_merge_unchanged (git_window_t *win, const char *full_path)
         || (current != NULL && win->merge_worktree != NULL
             && g_bytes_equal (current, win->merge_worktree));
     g_clear_pointer (&current, g_bytes_unref);
-
-    for (item = GROUP (git->host->host_data)->widgets; ok && item != NULL; item = item->next)
-        if (edit_widget_is_editor (item->data))
-        {
-            const WEditWindow *window = EDIT_WINDOW (item->data);
-
-            if (window->klass->is_modified != NULL && window->klass->is_modified (window))
-            {
-                char *path = git->host->get_current_file (git->host, item->data);
-
-                ok = g_strcmp0 (path, full_path) != 0;
-                g_free (path);
-            }
-        }
-    return ok;
+    return ok && !git_editor_has_edits (git, full_path);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1806,6 +1825,220 @@ git_merge_save (git_window_t *win)
     }
     g_free (path);
     g_variant_unref (payload);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* @file made of @len bytes of @data, all or nothing: they go to a file beside it that then takes
+   its place, with its mode */
+
+static gboolean
+git_write_replace (const char *file, const char *data, gsize len, GError **error)
+{
+    struct stat st;
+    char *dir, *tmp;
+    int fd, err = 0;
+
+    if (g_lstat (file, &st) != 0)
+        err = errno;
+    else if (!S_ISREG (st.st_mode))
+        err = EINVAL;
+    if (err != 0)
+    {
+        g_set_error (error, G_FILE_ERROR, g_file_error_from_errno (err), "%s: %s", file,
+                     g_strerror (err));
+        return FALSE;
+    }
+    dir = g_path_get_dirname (file);
+    tmp = g_build_filename (dir, ".bluerig-XXXXXX", (char *) NULL);
+    g_free (dir);
+    fd = g_mkstemp_full (tmp, O_WRONLY, (int) (st.st_mode & 07777));
+    if (fd < 0)
+        err = errno;
+    else if (fchmod (fd, st.st_mode & 07777) != 0)
+        err = errno;
+    while (err == 0 && len > 0)
+    {
+        const ssize_t n = write (fd, data, len);
+
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            err = n < 0 ? errno : EIO;
+        else
+        {
+            data += n;
+            len -= (gsize) n;
+        }
+    }
+    if (err == 0 && fsync (fd) != 0)
+        err = errno;
+    if (fd >= 0 && close (fd) != 0 && err == 0)
+        err = errno;
+    if (err == 0 && rename (tmp, file) != 0)
+        err = errno;
+    if (err != 0)
+    {
+        if (fd >= 0)
+            (void) unlink (tmp);
+        g_set_error (error, G_FILE_ERROR, g_file_error_from_errno (err), "%s: %s", file,
+                     g_strerror (err));
+    }
+    g_free (tmp);
+    return err == 0;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* @len bytes of @data put into the index as @path, with the mode it has there */
+
+static gboolean
+git_stage_text (git_t *git, const char *path, const char *data, gsize len)
+{
+    char *entry, *mode, *tmp = NULL, *sha = NULL;
+    int fd;
+    gboolean ok = FALSE;
+
+    entry = git_capture (git->root, NULL, "--literal-pathspecs", "ls-files", "-s", "--", path,
+                         (char *) NULL);
+    mode = g_strndup (entry, strcspn (entry, " "));
+    fd = g_file_open_tmp ("bluerig-stage-XXXXXX", &tmp, NULL);
+    if (strlen (mode) == 6 && fd >= 0)
+    {
+        char *path_option = g_strconcat ("--path=", path, (char *) NULL);
+
+        ok = write (fd, data, len) == (ssize_t) len;
+        // the filters of the file, as git add has them
+        if (ok)
+            sha = g_strstrip (git_capture (git->root, NULL, "hash-object", "-w", path_option, "--",
+                                           tmp, (char *) NULL));
+        ok = ok && sha != NULL && strlen (sha) >= 40
+            && strspn (sha, "0123456789abcdef") == strlen (sha);
+        g_free (path_option);
+    }
+    if (fd >= 0)
+        close (fd);
+    if (tmp != NULL)
+        (void) unlink (tmp);
+    if (ok)
+        ok = git_do (git, _ ("Stage"), "update-index", "--cacheinfo", mode, sha, path,
+                     (char *) NULL);
+    else
+        git->host->message (git->host, D_ERROR, _ ("Stage"), _ ("The change cannot be staged."));
+    g_free (entry);
+    g_free (mode);
+    g_free (tmp);
+    g_free (sha);
+    return ok;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+/* F5 and Shift-F5 in the diff of a file not staged: the change of the cursor copied from the file
+   into the index (@stage), or from the index back into the file. A file that is one change, new,
+   deleted or a link, is staged or discarded whole. */
+
+static void
+git_diff_take (git_window_t *win, gboolean stage)
+{
+    git_t *git = win->git;
+    const git_change_t *c = git_list_change (win, GIT_LIST_UNSTAGED);
+    char *path, *file, *of;
+    GBytes *index, *disk;
+    GVariant *reply, *bytes;
+    const char *data;
+    gsize len;
+    int start, top;
+    gboolean same, ok;
+
+    if (win->tab != GIT_TAB_STATUS || win->list != GIT_LIST_UNSTAGED || c == NULL
+        || win->merge_path != NULL || !git_diff_split (win))
+        return;
+    if (win->take_side[0] == NULL)
+    {
+        if (stage)
+            git_stage (win, FALSE);
+        else
+            git_discard (win);
+        return;
+    }
+    path = g_strdup (c->path);
+    file = g_build_filename (git->root, path, (char *) NULL);
+
+    // what the diff shows must be what is there: a change taken over another would lose it
+    index = git_comparison_blob (git, "", path, TRUE);
+    disk = git_comparison_disk (git, path);
+    same = index != NULL && disk != NULL && g_bytes_equal (index, win->take_side[0])
+        && g_bytes_equal (disk, win->take_side[1]) && !git_editor_has_edits (git, file);
+    g_clear_pointer (&index, g_bytes_unref);
+    g_clear_pointer (&disk, g_bytes_unref);
+    if (!same)
+    {
+        git->host->message (
+            git->host, D_ERROR, _ ("Copy"),
+            _ ("The file or the index has changed,\nor the editor has unsaved edits.\n"
+               "The diff is read again."));
+        git_window_reload (win);
+        g_free (path);
+        g_free (file);
+        return;
+    }
+
+    reply = git->host->service_call (git->host, "diffviewer", "take",
+                                     g_variant_new_parsed ("{'id': <%t>, 'row': <%i>, 'to': <%i>}",
+                                                           win->comparison, git_diff_row (win),
+                                                           stage ? 0 : 1),
+                                     NULL);
+    if (reply == NULL)
+    {
+        // not on a change
+        g_free (path);
+        g_free (file);
+        return;
+    }
+    g_variant_get (reply, "(@ayi)", &bytes, &start);
+    g_variant_unref (reply);
+    data = g_variant_get_fixed_array (bytes, &len, sizeof (guint8));
+
+    if (stage)
+        ok = git_stage_text (git, path, data, len);
+    else
+    {
+        char *question = g_strdup_printf (_ ("Copy the lines of the index into %s?"), path);
+
+        ok = query_dialog (_ ("Copy"), question, D_ERROR, 2, _ ("&Yes"), _ ("&No")) == 0;
+        g_free (question);
+        if (ok)
+        {
+            GError *error = NULL;
+
+            ok = git_write_replace (file, data != NULL ? data : "", len, &error);
+            if (!ok)
+            {
+                git->host->message (git->host, D_ERROR, _ ("Copy"), error->message);
+                g_error_free (error);
+            }
+        }
+    }
+    g_variant_unref (bytes);
+
+    if (ok)
+    {
+        // the same file again: at the change that comes next, where this one was
+        of = g_strdup (win->diff_of);
+        top = win->diff_top;
+        git_window_reload_after_change (win);
+        if (win->comparison != 0 && g_strcmp0 (of, win->diff_of) == 0)
+        {
+            win->diff_top = MIN (top, MAX (0, (int) win->comparison_rows - 1));
+            git_diff_cursor_to (win, MAX (0, start - 1), 0);
+            win->diff_change = -1;
+            git_diff_change (win, TRUE);
+            // none below it: the one above
+            if (win->diff_change < 0)
+                git_diff_change (win, FALSE);
+        }
+        g_free (of);
+    }
+    g_free (path);
+    g_free (file);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1976,6 +2209,7 @@ git_diff_mark_key (git_window_t *win, int key)
         win->mark_pressed = FALSE;
         git_diff_cursor_to (win, win->diff_cursor, win->diff_want_col);
         git_group_draw (win);
+        git_window_buttonbar (win);
         return TRUE;
     case KEY_M_SHIFT | KEY_UP:
     case KEY_M_SHIFT | KEY_DOWN:
@@ -2041,12 +2275,16 @@ git_diff_key (git_window_t *win, int key)
         else
             git_edit_file (win);
         return TRUE;
+    case KEY_F (5):
+    case KEY_F (15):
+        // as in mcdiff: from the side of the cursor to the other one, Shift-F5 the other way;
+        // the left side is the index
+        git_diff_take (win, (key == KEY_F (5)) == (win->diff_side == 1));
+        return TRUE;
     case KEY_F (2):
     case KEY_F (3):
-    case KEY_F (5):
     case KEY_F (6):
     case KEY_F (8):
-    case KEY_F (15):
         // the keys of the list do nothing here: the bar does not show them
         return TRUE;
     default:
@@ -2633,6 +2871,7 @@ git_diff_mouse (git_window_t *win, const Widget *w, mouse_msg_t msg, const mouse
     case MSG_MOUSE_DOWN:
         git_diff_unmark (win);
         win->diff_side = side;
+        git_window_buttonbar (win);
         win->mark_pressed = y > area.y && y < area.y + area.lines - 1;
         if (win->mark_pressed)
         {
@@ -3146,12 +3385,13 @@ git_group_draw (git_window_t *win)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* Retrieve exactly one object. The index is the empty revision in :path. */
+/* Retrieve exactly one object. The index is the empty revision in :path. With @filters it is as
+   a checkout would write it into the work tree: the ends of the lines, smudge and the like */
 static GBytes *
-git_comparison_blob (git_t *git, const char *revision, const char *path)
+git_comparison_blob (git_t *git, const char *revision, const char *path, gboolean filters)
 {
     char *object = g_strconcat (revision, ":", path, (char *) NULL);
-    const char *args[] = { "cat-file", "blob", object, NULL };
+    const char *args[] = { "cat-file", filters ? "--filters" : "blob", object, NULL };
     git_output_t out;
     GBytes *bytes = NULL;
 
@@ -3219,7 +3459,7 @@ git_comparison_conflict (git_t *git, const char *path, GBytes *sides[3])
         }
         for (i = 0; ok && i < G_N_ELEMENTS (present); i++)
         {
-            sides[i] = present[i] ? git_comparison_blob (git, revisions[i], path)
+            sides[i] = present[i] ? git_comparison_blob (git, revisions[i], path, FALSE)
                                   : g_bytes_new_static ("", 0);
             ok = sides[i] != NULL;
         }
@@ -3301,11 +3541,13 @@ git_comparison_update (git_window_t *win, int list, const git_change_t *change)
     }
     else
     {
-        left = empty_left ? g_bytes_new_static ("", 0)
-                          : git_comparison_blob (git, left_revision, left_path);
-        right = empty_right             ? g_bytes_new_static ("", 0)
-            : list == GIT_LIST_UNSTAGED ? git_comparison_disk (git, change->path)
-                                        : git_comparison_blob (git, right_revision, change->path);
+        left = empty_left
+            ? g_bytes_new_static ("", 0)
+            : git_comparison_blob (git, left_revision, left_path, list == GIT_LIST_UNSTAGED);
+        right = empty_right ? g_bytes_new_static ("", 0)
+            : list == GIT_LIST_UNSTAGED
+            ? git_comparison_disk (git, change->path)
+            : git_comparison_blob (git, right_revision, change->path, FALSE);
     }
     if (left != NULL && right != NULL)
     {
@@ -3344,6 +3586,18 @@ git_comparison_update (git_window_t *win, int list, const git_change_t *change)
             // the first change under some context, the cursor on it
             win->diff_top = MAX (0, win->diff_change - GIT_DIFF_CONTEXT);
             win->diff_cursor = MAX (0, win->diff_change);
+            // a change of a modified file is taken alone, F5 and F6
+            if (list == GIT_LIST_UNSTAGED && base == NULL && change->code == 'M')
+            {
+                char *file = g_build_filename (git->root, change->path, (char *) NULL);
+
+                if (!g_file_test (file, G_FILE_TEST_IS_SYMLINK))
+                {
+                    win->take_side[0] = g_bytes_ref (left);
+                    win->take_side[1] = g_bytes_ref (right);
+                }
+                g_free (file);
+            }
             if (base != NULL)
             {
                 char *path = g_build_filename (git->root, change->path, (char *) NULL);

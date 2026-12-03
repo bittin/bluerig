@@ -132,11 +132,12 @@ text_lines_put (FILE *f, const text_lines_t *t, int first, int count)
 
 /* --------------------------------------------------------------------------------------------- */
 
-gboolean
-text_lines_put_parts (FILE *f, const text_lines_t *const *texts, const int *first, const int *count,
-                      int nparts)
+GString *
+text_lines_join_parts (const text_lines_t *const *texts, const int *first, const int *count,
+                       int nparts)
 {
-    gboolean open_line = FALSE;  // the last line written has no newline: a file's last one
+    GString *out = g_string_new (NULL);
+    gboolean open_line = FALSE;  // the last line joined has no newline: a file's last one
     int i;
 
     for (i = 0; i < nparts; i++)
@@ -149,13 +150,25 @@ text_lines_put_parts (FILE *f, const text_lines_t *const *texts, const int *firs
         p = text_lines_range (texts[i], first[i], count[i], &len);
         if (len == 0)
             continue;
-        if (open_line && fputc ('\n', f) == EOF)
-            return FALSE;
-        if (fwrite (p, 1, len, f) != len)
-            return FALSE;
+        if (open_line)
+            g_string_append_c (out, '\n');
+        g_string_append_len (out, p, (gssize) len);
         open_line = p[len - 1] != '\n';
     }
-    return TRUE;
+    return out;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+text_lines_put_parts (FILE *f, const text_lines_t *const *texts, const int *first, const int *count,
+                      int nparts)
+{
+    GString *out = text_lines_join_parts (texts, first, count, nparts);
+    const gboolean ok = fwrite (out->str, 1, out->len, f) == out->len;
+
+    g_string_free (out, TRUE);
+    return ok;
 }
 
 /* --------------------------------------------------------------------------------------------- */

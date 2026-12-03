@@ -23,8 +23,11 @@ int text_lines_count (const text_lines_t *t);
 
 /* @count lines of @t from @first written to @f */
 gboolean text_lines_put (FILE *f, const text_lines_t *t, int first, int count);
-/* @nparts ranges written one after another, each @count[i] lines of @texts[i] from @first[i]; a
-   range that ends without a newline gets one when another range follows it */
+/* @nparts ranges one after another, each @count[i] lines of @texts[i] from @first[i]; a range
+   that ends without a newline gets one when another range follows it */
+GString *text_lines_join_parts (const text_lines_t *const *texts, const int *first,
+                                const int *count, int nparts);
+/* The same written to @f */
 gboolean text_lines_put_parts (FILE *f, const text_lines_t *const *texts, const int *first,
                                const int *count, int nparts);
 

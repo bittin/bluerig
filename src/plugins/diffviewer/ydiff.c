@@ -3554,6 +3554,92 @@ dview_embedded_width (const WDiff *dview, int side, int row)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+/* The lines of the side @ord in the rows [@from, @to): the first one counted from 0 and how many;
+   a side with none of them gives where they would go, after its lines above */
+
+static void
+dview_rows_lines (const WDiff *dview, int ord, int from, int to, int *first, int *count)
+{
+    const GArray *a = dview->a[ord];
+    int row;
+
+    *first = -1;
+    *count = 0;
+    for (row = from; row < to; row++)
+    {
+        const int line = g_array_index (a, DIFFLN, row).line;
+
+        if (line == 0)
+            continue;
+        if (*first < 0)
+            *first = line - 1;
+        (*count)++;
+    }
+    if (*first >= 0)
+        return;
+    *first = 0;
+    for (row = from - 1; row >= 0; row--)
+    {
+        const int line = g_array_index (a, DIFFLN, row).line;
+
+        if (line != 0)
+        {
+            *first = line;
+            break;
+        }
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+GString *
+dview_embedded_take (const WDiff *dview, int row, int to, int *start)
+{
+    const GArray *a;
+    text_lines_t lines[2];
+    const text_lines_t *parts[3];
+    int from, end, first[DIFF_COUNT], count[DIFF_COUNT], part_first[3], part_count[3];
+    const int other = to == DIFF_LEFT ? DIFF_RIGHT : DIFF_LEFT;
+    GString *text = NULL;
+
+    if (dview->nfiles != 2 || (to != DIFF_LEFT && to != DIFF_RIGHT))
+        return NULL;
+    a = dview->a[DIFF_LEFT];
+    if (row < 0 || (guint) row >= a->len || g_array_index (a, DIFFLN, row).ch == ' ')
+        return NULL;
+    for (from = row; from > 0 && g_array_index (a, DIFFLN, from - 1).ch != ' '; from--)
+        ;
+    for (end = row + 1; (guint) end < a->len && g_array_index (a, DIFFLN, end).ch != ' '; end++)
+        ;
+    dview_rows_lines (dview, DIFF_LEFT, from, end, &first[DIFF_LEFT], &count[DIFF_LEFT]);
+    dview_rows_lines (dview, DIFF_RIGHT, from, end, &first[DIFF_RIGHT], &count[DIFF_RIGHT]);
+
+    lines[DIFF_LEFT].data = lines[DIFF_RIGHT].data = NULL;
+    lines[DIFF_LEFT].start = lines[DIFF_RIGHT].start = NULL;
+    if (text_lines_load (&lines[DIFF_LEFT], dview->file[DIFF_LEFT])
+        && text_lines_load (&lines[DIFF_RIGHT], dview->file[DIFF_RIGHT])
+        && first[to] + count[to] <= text_lines_count (&lines[to])
+        && first[other] + count[other] <= text_lines_count (&lines[other]))
+    {
+        // the side @to with the lines of the change put in from the other side
+        parts[0] = parts[2] = &lines[to];
+        parts[1] = &lines[other];
+        part_first[0] = 0;
+        part_count[0] = first[to];
+        part_first[1] = first[other];
+        part_count[1] = count[other];
+        part_first[2] = first[to] + count[to];
+        part_count[2] = text_lines_count (&lines[to]) - part_first[2];
+        text = text_lines_join_parts (parts, part_first, part_count, 3);
+        if (start != NULL)
+            *start = from;
+    }
+    text_lines_free (&lines[DIFF_LEFT]);
+    text_lines_free (&lines[DIFF_RIGHT]);
+    return text;
+}
+
+/* --------------------------------------------------------------------------------------------- */
 
 int
 dview_embedded_cells (const WDiff *dview, int side, int row, int from, int to)

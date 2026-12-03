@@ -96,12 +96,34 @@ test_put_parts (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* One change of a diff taken into the other side: its lines before and after stay */
+static void
+test_join_parts (void)
+{
+    text_lines_t index, file;
+    const text_lines_t *texts[] = { &index, &file, &index };
+    const int first[] = { 0, 1, 2 };
+    const int count[] = { 1, 1, 1 };
+    GString *out;
+
+    lines_of (&index, "a\nb\nc");
+    lines_of (&file, "a\nB\nc\n");
+    out = text_lines_join_parts (texts, first, count, 3);
+    g_assert_cmpstr (out->str, ==, "a\nB\nc");
+    g_string_free (out, TRUE);
+    text_lines_free (&index);
+    text_lines_free (&file);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (int argc, char **argv)
 {
     g_test_init (&argc, &argv, NULL);
     g_test_add_func ("/text_lines/lines", test_lines);
     g_test_add_func ("/text_lines/put_parts", test_put_parts);
+    g_test_add_func ("/text_lines/join_parts", test_join_parts);
     return g_test_run ();
 }
 
