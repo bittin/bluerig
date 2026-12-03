@@ -177,7 +177,7 @@ static struct
 {
     const char *text;
     const char *keys;
-} answers[4];
+} answers[8];
 static int answers_given = 0, answers_count = 0;
 static int answer_pipe[2] = { -1, -1 };
 
