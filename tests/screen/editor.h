@@ -171,6 +171,81 @@ pump (gboolean (*done) (void), int seconds)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The answers to the dialogs that come while pump () reads what a process wrote: the keys
+   typed then would be read by pump () before the dialog is there */
+static struct
+{
+    const char *text;
+    const char *keys;
+} answers[4];
+static int answers_given = 0, answers_count = 0;
+static int answer_pipe[2] = { -1, -1 };
+
+/* --------------------------------------------------------------------------------------------- */
+
+static inline void
+answers_stop (void)
+{
+    if (answer_pipe[0] >= 0)
+    {
+        delete_select_channel (answer_pipe[0]);
+        close (answer_pipe[0]);
+        close (answer_pipe[1]);
+        answer_pipe[0] = answer_pipe[1] = -1;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The loop that waits for a key runs it, that of the editor and that of a dialog: the next answer
+   typed once its dialog is on the screen */
+static inline int
+answers_ready (int fd, void *data)
+{
+    (void) fd;
+    (void) data;
+    if (answers_given < answers_count && shown (answers[answers_given].text))
+    {
+        screen_type (answers[answers_given].keys);
+        answers_given++;
+        if (answers_given == answers_count)
+            answers_stop ();
+        return 1;
+    }
+    // a pipe never read is always ready: not all the time of the processor
+    g_usleep (2000);
+    return 0;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* @keys typed when a dialog with @text comes, after the answers asked for before */
+static inline void
+answer (const char *text, const char *keys)
+{
+    ck_assert (answers_count < (int) G_N_ELEMENTS (answers));
+    answers[answers_count].text = text;
+    answers[answers_count].keys = keys;
+    answers_count++;
+    if (answer_pipe[0] < 0)
+    {
+        ck_assert (pipe (answer_pipe) == 0);
+        ck_assert (write (answer_pipe[1], "", 1) == 1);
+        add_select_channel (answer_pipe[0], answers_ready, NULL);
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* every answer given */
+static inline gboolean
+answered (void)
+{
+    return answers_given == answers_count;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static const char *wait_text = NULL;
 
 static inline gboolean
@@ -287,6 +362,8 @@ static inline void
 editor_teardown (void)
 {
     alarm (0);
+    answers_stop ();
+    answers_given = answers_count = 0;
     if (dlg != NULL)
     {
         dlg_run_done (dlg);
