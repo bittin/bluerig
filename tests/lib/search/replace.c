@@ -26,6 +26,7 @@
 
 #include "tests/mctest.h"
 
+#include "lib/charsets.h"
 #include "lib/search.h"
 #include "lib/strutil.h"
 
@@ -266,6 +267,130 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* a hex pattern: bytes and a string in quotes found; a number out of a byte, a character that is
+   no hex, a quote never closed; its replacement as it is */
+START_TEST (test_hex)
+{
+    static const char *const wrong[] = { "41 100", "41 zz", "41 \"ab" };
+    gsize len = 0;
+    mc_search_t *s = found ("41 \"b\\\"\" 43", MC_SEARCH_T_HEX, "xAb\"C", &len);
+    size_t k;
+
+    ck_assert_ptr_nonnull (s);
+    ck_assert_int_eq (s->normal_offset, 1);
+    ck_assert_int_eq (len, 4);
+    {
+        char *r = mc_search_prepare_replace_str2 (s, "41");
+
+        ck_assert_str_eq (r, "41");
+        g_free (r);
+    }
+    mc_search_free (s);
+
+    for (k = 0; k < G_N_ELEMENTS (wrong); k++)
+    {
+        s = mc_search_new (wrong[k], "UTF-8");
+        s->search_type = MC_SEARCH_T_HEX;
+        ck_assert (!mc_search_run (s, "AB", 0, 2, &len));
+        ck_assert_int_eq (s->error, MC_SEARCH_E_INPUT);
+        ck_assert_ptr_nonnull (strstr (s->error_str, "Hex pattern error"));
+        mc_search_free (s);
+    }
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* a word in UTF-8 found in a text of KOI8-R when all the charsets are searched */
+START_TEST (test_all_charsets)
+{
+    char *dir = g_dir_make_tmp ("search-XXXXXX", NULL);
+    char *list = g_build_filename (dir, "charsets", (char *) NULL);
+    mc_search_t *s;
+    gsize len = 0;
+
+    ck_assert (g_file_set_contents (list,
+                                    "ASCII\t7-bit ASCII\nKOI8-R\tKOI8-R\nUTF-8\tUTF-8\n"
+                                    "NO-SUCH-CHARSET\tnone\n",
+                                    -1, NULL));
+    mc_global.share_data_dir = dir;
+    mc_global.sysconfig_dir = dir;
+    load_codepages_list ();
+
+    // the letter zhe: D0 B6 in UTF-8, D6 in KOI8-R
+    s = mc_search_new ("\xd0\xb6", "UTF-8");
+    s->search_type = MC_SEARCH_T_NORMAL;
+    s->is_all_charsets = TRUE;
+    ck_assert (mc_search_run (s,
+                              "ab\xd6"
+                              "c",
+                              0, 4, &len));
+    ck_assert_int_eq (s->normal_offset, 2);
+    ck_assert_int_eq (len, 1);
+    mc_search_free (s);
+
+    free_codepages_list ();
+    mc_global.share_data_dir = NULL;
+    mc_global.sysconfig_dir = NULL;
+    (void) unlink (list);
+    (void) rmdir (dir);
+    g_free (list);
+    g_free (dir);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* a type of search there is not; no search or no text; the fixed kinds; the short way, mc_search */
+START_TEST (test_types_and_short_way)
+{
+    mc_search_t *s = mc_search_new ("a", "UTF-8");
+    gsize len = 0;
+    size_t n = 0;
+    char **names;
+
+    s->search_type = MC_SEARCH_T_INVALID;
+    ck_assert (!mc_search_is_type_avail (MC_SEARCH_T_INVALID));
+    ck_assert (!mc_search_run (s, "a", 0, 1, &len));
+    ck_assert_int_eq (s->error, MC_SEARCH_E_INPUT);
+    ck_assert (!mc_search_run (s, NULL, 0, 1, &len));
+    ck_assert (!mc_search_run (NULL, "a", 0, 1, &len));
+    ck_assert (mc_search_is_fixed_search_str (s));
+    s->search_type = MC_SEARCH_T_REGEX;
+    ck_assert (!mc_search_is_fixed_search_str (s));
+    ck_assert (!mc_search_is_fixed_search_str (NULL));
+    {
+        char *r = mc_search_prepare_replace_str2 (NULL, "x");
+
+        ck_assert_str_eq (r, "x");
+        g_free (r);
+    }
+    s->search_type = MC_SEARCH_T_INVALID;
+    {
+        char *r = mc_search_prepare_replace_str2 (s, "x");
+
+        ck_assert_str_eq (r, "x");
+        g_free (r);
+    }
+    mc_search_free (s);
+    mc_search_free (NULL);
+
+    ck_assert_ptr_null (mc_search_new (NULL, "UTF-8"));
+    ck_assert_ptr_null (mc_search_new_len ("", 0, "UTF-8"));
+
+    names = mc_search_get_types_strings_array (&n);
+    ck_assert_int_eq (n, 4);
+    g_strfreev (names);
+
+    ck_assert (mc_search ("b.d", "UTF-8", "abcd", MC_SEARCH_T_REGEX));
+    ck_assert (!mc_search ("x", "UTF-8", "abcd", MC_SEARCH_T_NORMAL));
+    ck_assert (!mc_search ("x", "UTF-8", NULL, MC_SEARCH_T_NORMAL));
+    ck_assert (!mc_search (NULL, "UTF-8", "abcd", MC_SEARCH_T_NORMAL));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -280,6 +405,9 @@ main (void)
     tcase_add_test (tc_core, test_group_positions);
     tcase_add_test (tc_core, test_case_insensitive);
     tcase_add_test (tc_core, test_run_regex);
+    tcase_add_test (tc_core, test_hex);
+    tcase_add_test (tc_core, test_all_charsets);
+    tcase_add_test (tc_core, test_types_and_short_way);
 
     return mctest_run_all (tc_core);
 }
