@@ -47,3 +47,15 @@ test('project_window',
   workdir: meson.current_build_dir(),
   suite: 'screen',
   timeout: 60)
+
+# the build of a project, bluerig -D; the viewer, a module in bluerig, built in: the list of the
+# build is a window of it
+test('build_window',
+  executable('build_window', 'build_window.c',
+    '../../src/plugins/viewer/textwindow.c',
+    '../../src/plugins/viewer/viewer.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
