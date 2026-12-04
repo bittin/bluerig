@@ -316,8 +316,8 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* a compressed file inserted through its filter; the cursor after it, or before; a block of it
-   when blocks do not persist */
+/* a compressed file inserted through its filter, and a plain one; the cursor after it, or before,
+   the length of it either way; a block of it when blocks do not persist */
 START_TEST (test_insert_packed)
 {
     WEdit *e = edit_find_editor (dlg);
@@ -329,10 +329,12 @@ START_TEST (test_insert_packed)
     ck_assert_int_eq (system (cmd), 0);
     ck_assert_int_eq (edit_insert_file (e, packed), 7);
     ck_assert_int_eq (e->buffer.curs1, 0);
-    // the length is not counted then: 0 for the filter
+    // the cursor after it: the length all the same
     edit_options.cursor_after_inserted_block = TRUE;
-    ck_assert_int_eq (edit_insert_file (e, packed), 0);
+    ck_assert_int_eq (edit_insert_file (e, packed), 7);
     ck_assert_int_eq (e->buffer.curs1, 7);
+    ck_assert_int_eq (edit_insert_file (e, path), 7);
+    ck_assert_int_eq (e->buffer.curs1, 14);
     edit_options.cursor_after_inserted_block = FALSE;
     edit_options.persistent_selections = FALSE;
     e->column_highlight = 1;
@@ -340,7 +342,7 @@ START_TEST (test_insert_packed)
     ck_assert_int_eq (e->column_highlight, 0);
     ck_assert (e->mark1 != e->mark2);
     edit_options.persistent_selections = TRUE;
-    ck_assert_int_eq (e->buffer.size, 21);
+    ck_assert_int_eq (e->buffer.size, 28);
 
     // what gzip cannot unpack
     put ("bad.gz", "not packed");
