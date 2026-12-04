@@ -71,6 +71,16 @@ test('terminal_window',
   suite: 'screen',
   timeout: 60)
 
+# the terminal closer: marks, the cursor, the mouse, the shell line, the search, a resize
+test('mcterm_window',
+  executable('mcterm_window', 'mcterm_window.c',
+    '../../src/plugins/terminal/terminal.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, libmcterm_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 90)
+
 # the coverage of a project, bluerig -D
 test('coverage_window',
   executable('coverage_window', 'coverage_window.c',
