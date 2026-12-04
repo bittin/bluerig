@@ -117,7 +117,11 @@ START_TEST (test_version)
     text = captured ();
     ck_has (text, PACKAGE_NAME " 9.8.7\n");
     ck_has (text, "Built with GLib ");
+    // the library of the screen, S-Lang or ncurses
+    ck_has (text, "Built with ");
+#ifdef HAVE_SLANG
     ck_has (text, "Built with S-Lang");
+#endif
     ck_has (text, "Data types:");
     ck_has (text, " int: 32;");
     g_free (text);
