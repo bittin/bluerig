@@ -519,6 +519,36 @@ mc_search_regex__replace_handle_esc_seq (const GString *replace_str, const gsize
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The change of case @c (U, u, L, l, E) made to @replace_flags; FALSE for any other character */
+static gboolean
+mc_search_regex__apply_flag (char c, replace_transform_type_t *replace_flags)
+{
+    switch (c)
+    {
+    case 'U':
+        *replace_flags |= REPLACE_T_UPP_TRANSFORM;
+        *replace_flags &= ~REPLACE_T_LOW_TRANSFORM;
+        return TRUE;
+    case 'u':
+        *replace_flags |= REPLACE_T_UPP_TRANSFORM_CHAR;
+        return TRUE;
+    case 'L':
+        *replace_flags |= REPLACE_T_LOW_TRANSFORM;
+        *replace_flags &= ~REPLACE_T_UPP_TRANSFORM;
+        return TRUE;
+    case 'l':
+        *replace_flags |= REPLACE_T_LOW_TRANSFORM_CHAR;
+        return TRUE;
+    case 'E':
+        *replace_flags = REPLACE_T_NO_TRANSFORM;
+        return TRUE;
+    default:
+        return FALSE;
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static int
 mc_search_regex__process_replace_str (const GString *replace_str, const gsize current_pos,
                                       gsize *skip_len, replace_transform_type_t *replace_flags)
@@ -548,7 +578,11 @@ mc_search_regex__process_replace_str (const GString *replace_str, const gsize cu
             ;
 
         if (curr_str[2 + *skip_len] != '}')
+        {
+            // no closing brace: the text as it is, its '$' too
+            *skip_len = 0;
             return REPLACE_PREPARE_T_NOTHING_SPECIAL;
+        }
 
         tmp_str = g_strndup (curr_str + 2, *skip_len);
         if (tmp_str == NULL)
@@ -579,32 +613,10 @@ mc_search_regex__process_replace_str (const GString *replace_str, const gsize cu
         if (!mc_search_regex__replace_handle_esc_seq (replace_str, current_pos, skip_len, &ret))
             return ret;
 
-        ret = REPLACE_PREPARE_T_REPLACE_FLAG;
         *skip_len += 2;
-
-        switch (curr_str[1])
-        {
-        case 'U':
-            *replace_flags |= REPLACE_T_UPP_TRANSFORM;
-            *replace_flags &= ~REPLACE_T_LOW_TRANSFORM;
-            break;
-        case 'u':
-            *replace_flags |= REPLACE_T_UPP_TRANSFORM_CHAR;
-            break;
-        case 'L':
-            *replace_flags |= REPLACE_T_LOW_TRANSFORM;
-            *replace_flags &= ~REPLACE_T_UPP_TRANSFORM;
-            break;
-        case 'l':
-            *replace_flags |= REPLACE_T_LOW_TRANSFORM_CHAR;
-            break;
-        case 'E':
-            *replace_flags = REPLACE_T_NO_TRANSFORM;
-            break;
-        default:
-            ret = REPLACE_PREPARE_T_NOTHING_SPECIAL;
-            break;
-        }
+        ret = mc_search_regex__apply_flag (curr_str[1], replace_flags)
+            ? REPLACE_PREPARE_T_REPLACE_FLAG
+            : REPLACE_PREPARE_T_NOTHING_SPECIAL;
     }
     return ret;
 }
@@ -657,6 +669,9 @@ mc_search_regex__process_append_str (GString *dest_str, const char *from, gsize 
             tmp_string = mc_search__tolower_case_str (NULL, s);
             g_string_append_len (dest_str, tmp_string->str, tmp_string->len);
         }
+        else
+            // \u or \l done with the first character: the rest as it is
+            g_string_append_len (dest_str, s->str, s->len);
 
         g_string_free (s, TRUE);
         if (tmp_string != NULL)
@@ -753,9 +768,9 @@ mc_search_regex__process_escape_sequence (GString *dest_str, const char *from, g
         b = 0x80 | (c & 0x3F);
         g_string_append_c (dest_str, b);
     }
-    else if (c < 0x10FFFF)
+    else if (c <= 0x10FFFF)
     {
-        b = 0xF0 | (c >> 16);
+        b = 0xF0 | (c >> 18);
         g_string_append_c (dest_str, b);
         b = 0x80 | ((c >> 12) & 0x3F);
         g_string_append_c (dest_str, b);
@@ -965,8 +980,10 @@ mc_search_regex_prepare_replace_str (mc_search_t *lc_mc_search, GString *replace
         int lc_index;
         gchar *tmp_str;
         gsize len = 0;
+        // a change of case is made after the text before it: on a copy here
+        replace_transform_type_t next_flags = replace_flags;
 
-        lc_index = mc_search_regex__process_replace_str (replace_str, loop, &len, &replace_flags);
+        lc_index = mc_search_regex__process_replace_str (replace_str, loop, &len, &next_flags);
 
         if (lc_index == REPLACE_PREPARE_T_NOTHING_SPECIAL)
         {
@@ -988,6 +1005,7 @@ mc_search_regex_prepare_replace_str (mc_search_t *lc_mc_search, GString *replace
             if (loop != 0)
                 mc_search_regex__process_append_str (ret, replace_str->str + prev, loop - prev,
                                                      &replace_flags);
+            (void) mc_search_regex__apply_flag (replace_str->str[loop + 1], &replace_flags);
             prev = loop + len;
             loop = prev - 1;  // prepare to loop++
             continue;
