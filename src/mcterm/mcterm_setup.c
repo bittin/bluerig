@@ -427,12 +427,15 @@ mcterm_shell_setup (shell_type_t shell_type)
          * command substitution in it reports the directory and the exit code and lays the
          * prompt marks down itself. There is no command-start (C) mark, nothing runs
          * between the prompt and the command for it to hang on. */
+        /* Bytes, not characters, as in bash and zsh: a sh that is bash, or the sh of FreeBSD,
+         * reads a character of UTF-8 as one, its code point. The C locale in a subshell, so
+         * that it does not stay; the low byte for the C locale of musl. */
         static const char setup[] =
-            "__mc_pe(){ s=$1; o=;"
+            "__mc_pe()( LC_ALL=C; export LC_ALL; s=$1; o=;"
             " while [ -n \"$s\" ]; do c=${s%\"${s#?}\"};"
             " case $c in [a-zA-Z0-9/_~.-]) o=$o$c;;"
-            " *) o=$(printf '%s%%%02X' \"$o\" \"'$c\");; esac;"
-            " s=${s#?}; done; printf %s \"$o\"; };"
+            " *) n=$(printf %d \"'$c\"); o=$o$(printf '%%%02X' $((n & 255)));; esac;"
+            " s=${s#?}; done; printf %s \"$o\" );"
             " __mc_a(){"
             " printf '\\033]133;D;%s;" MC_MARK_TOK "\\007' \"$1\";"
             " printf '\\033]7;file://%s" MC_OSC7_TOK "\\007' \"$(__mc_pe \"$PWD\")\";"

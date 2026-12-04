@@ -397,7 +397,8 @@ END_TEST
 /* sh and dash, the integration typed in: the marks laid down by the prompt itself */
 START_TEST (test_sh_runs)
 {
-    const char *shells[] = { "dash", "sh" };
+    // bash too, as the sh of some systems is
+    const char *shells[] = { "dash", "sh", "bash" };
     char *setup_line = mcterm_setup_with_token (mcterm_shell_setup (SHELL_SH), TOKEN);
     guint i;
 
