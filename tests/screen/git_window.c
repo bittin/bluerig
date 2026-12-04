@@ -708,6 +708,12 @@ main (void)
     SRunner *runner;
     TCase *tc_core, *tc_start;
     int failed;
+    char *git = g_find_program_in_path ("git");
+
+    // a git of the machine does the work; without it, skipped
+    if (git == NULL)
+        return 77;
+    g_free (git);
 
     // the window Git opened on Status before each test
     tc_core = tcase_create ("Core");

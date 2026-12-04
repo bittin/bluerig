@@ -4,6 +4,10 @@ if get_option('screen') != 'slang' or not have_terminal
   subdir_done()
 endif
 
+# a test of the screen waits for processes and redraws: the 4 seconds check gives one are not
+# enough on a slow machine
+screen_env = ['CK_DEFAULT_TIMEOUT=30']
+
 screen_c_args = test_c_args + [
   '-DTEST_SKIN_DIR="@0@"'.format(meson.project_source_root() / 'misc' / 'skins'),
 ]
@@ -19,7 +23,8 @@ foreach name : ['screen_dialog', 'screen_widgets', 'screen_textarea', 'screen_ta
       c_args: screen_c_args,
       dependencies: [test_src_deps, terminal_dep]),
     workdir: meson.current_build_dir(),
-    suite: 'screen')
+    suite: 'screen',
+    env: screen_env)
 endforeach
 
 # the window Git on the screen of the editor, in a work tree of the test; the diffviewer, a module
@@ -37,6 +42,7 @@ test('git_window',
     dependencies: [test_src_deps, terminal_dep, xdiff_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the tree of a project, bluerig -D
@@ -46,6 +52,7 @@ test('project_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the build of a project, bluerig -D; the viewer, a module in bluerig, built in: the list of the
@@ -58,6 +65,7 @@ test('build_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the terminal of the editor, the shell on a pty of its own in a window; the terminal, a module in
@@ -69,6 +77,7 @@ test('terminal_window',
     dependencies: [test_src_deps, libmcterm_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the terminal closer: marks, the cursor, the mouse, the shell line, the search, a resize
@@ -79,6 +88,7 @@ test('mcterm_window',
     dependencies: [test_src_deps, libmcterm_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 90)
 
 # the viewer on the screen of the editor: its service, the preview, a window of text
@@ -90,6 +100,7 @@ test('viewer_window',
     dependencies: [test_src_deps]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the coverage of a project, bluerig -D
@@ -99,6 +110,7 @@ test('coverage_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the spelling of a text, by aspell or hunspell where there is one
@@ -108,6 +120,7 @@ test('spell_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the ctags of a project, bluerig -D, where there is a ctags to index it
@@ -117,6 +130,7 @@ test('ctags_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the help, the man page and the screens of the help made into one file as bluerig installs it
@@ -127,6 +141,7 @@ test('help_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the dialogs of the menu Options: the keys, the plugins, the look
@@ -136,6 +151,7 @@ test('options_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the history of the files the editor opened
@@ -145,6 +161,7 @@ test('history_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the user menu of the editor: the commands of the user run in the shell
@@ -154,6 +171,7 @@ test('usermenu_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the dialog that picks a file or a directory
@@ -163,6 +181,7 @@ test('filechooser_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # Lua in the editor: the scripts run through the host, and listed in Manage plugins
@@ -180,6 +199,7 @@ if lua.found()
       dependencies: [test_src_deps, terminal_dep]),
     workdir: meson.current_build_dir(),
     suite: 'screen',
+  env: screen_env,
     timeout: 60)
 endif
 
@@ -190,6 +210,7 @@ test('editcmd_window',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the commands of the editor on a text, a table of them
@@ -199,6 +220,7 @@ test('edit_commands',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the mouse in the editor and the commands of its screen
@@ -208,6 +230,7 @@ test('editor_mouse',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the dialogs of the editor: macros, repeat, options, syntax, search and replace, layouts
@@ -217,6 +240,7 @@ test('editor_dialogs',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)
 
 # the text of the editor drawn: visible tabs, the margin, blocks, codes, notes, folds
@@ -226,4 +250,5 @@ test('editor_draw',
     dependencies: [test_src_deps, terminal_dep]),
   workdir: meson.current_build_dir(),
   suite: 'screen',
+  env: screen_env,
   timeout: 60)

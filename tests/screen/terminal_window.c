@@ -92,12 +92,42 @@ teardown (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* the output of the probe, the prompt again under it */
+static gboolean
+ready_shown (void)
+{
+    int row;
+    char *next;
+    gboolean there;
+
+    if (!screen_find ("|ready ", &row, NULL))
+        return FALSE;
+    next = screen_row (row + 1);
+    there = strstr (next, "|$ ") != NULL;
+    g_free (next);
+    return there;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Ctrl-O: the shell in a window under the files, at its prompt */
 static void
 open_shell (void)
 {
+    int i;
+
     key (XCTRL ('o'));
     ck_wait_for ("|$ ");
+    /* the sh of busybox drops what is typed first after the startup line of the terminal: a
+       line that says it was read whole, typed again until it is; then the output cleared */
+    for (i = 0; i < 5 && !ready_shown (); i++)
+    {
+        type ("\025echo re''ady\r");
+        (void) pump (ready_shown, 2);
+    }
+    ck_assert (ready_shown ());
+    key (KEY_F (6));
+    ck_assert (!shown ("|ready "));
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -167,8 +197,10 @@ START_TEST (test_history)
     key (KEY_PPAGE);
     ck_shown ("|line-35 ");
     ck_assert (!shown ("|line-40 "));
+    // the top: the command that wrote them, under the rows the clearing left
     key (KEY_HOME | KEY_M_CTRL);
-    ck_shown ("|line-1 ");
+    ck_shown ("|$ for i in");
+    ck_assert (!shown ("|line-35 "));
     key (KEY_END | KEY_M_CTRL);
     ck_shown ("|line-40 ");
     ck_shown ("|$ ");

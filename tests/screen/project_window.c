@@ -270,6 +270,24 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* the search in the files is a grep that knows --null and -I, as GNU and BSD have; not busybox */
+static gboolean
+grep_has_null (void)
+{
+    const char *argv[] = { "grep", "--null", "-I", "-e", "x", "/dev/null", NULL };
+    int status = 0;
+
+    if (!g_spawn_sync (NULL, (char **) argv, NULL,
+                       G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL
+                           | G_SPAWN_STDERR_TO_DEV_NULL,
+                       NULL, NULL, NULL, NULL, &status, NULL))
+        return FALSE;
+    // no line found: 1; an option it does not know: 2
+    return WIFEXITED (status) && WEXITSTATUS (status) <= 1;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -287,7 +305,8 @@ main (void)
     tcase_add_test (tc_core, test_alternate_none);
     tcase_add_test (tc_core, test_open_by_name);
     tcase_add_test (tc_core, test_recent);
-    tcase_add_test (tc_core, test_find);
+    if (grep_has_null ())
+        tcase_add_test (tc_core, test_find);
     tcase_add_test (tc_core, test_toggle_tree);
     {
         char *ctags = g_find_program_in_path ("ctags");
@@ -306,7 +325,14 @@ main (void)
 
     suite = suite_create (TEST_SUITE_NAME);
     suite_add_tcase (suite, tc_core);
-    suite_add_tcase (suite, tc_git);
+    // a git of the machine makes the work tree
+    {
+        char *git = g_find_program_in_path ("git");
+
+        if (git != NULL)
+            suite_add_tcase (suite, tc_git);
+        g_free (git);
+    }
     runner = srunner_create (suite);
     srunner_set_log (runner, "-");
     srunner_run_all (runner, CK_ENV);
