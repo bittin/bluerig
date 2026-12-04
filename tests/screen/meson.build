@@ -81,6 +81,17 @@ test('mcterm_window',
   suite: 'screen',
   timeout: 90)
 
+# the viewer on the screen of the editor: its service, the preview, a window of text
+test('viewer_window',
+  executable('viewer_window', 'viewer_window.c',
+    '../../src/plugins/viewer/textwindow.c',
+    '../../src/plugins/viewer/viewer.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  timeout: 60)
+
 # the coverage of a project, bluerig -D
 test('coverage_window',
   executable('coverage_window', 'coverage_window.c',
