@@ -1488,6 +1488,8 @@ edit_do_undo (WEdit *edit)
 {
     long ac;
     long count = 0;
+    // the moves of the cursor in a row, made as one: the column is found once, not at each byte
+    off_t moved = 0;
 
     edit->undo_stack_disable = 1;  // don't record undo's onto undo stack!
     edit->redo_key_pushed = 0;
@@ -1497,16 +1499,23 @@ edit_do_undo (WEdit *edit)
     {
         off_t b;
 
+        if (ac == CURS_RIGHT || ac == CURS_LEFT)
+        {
+            moved += ac == CURS_RIGHT ? 1 : -1;
+            if (count++)
+                edit->force |= REDRAW_PAGE;
+            continue;
+        }
+        if (moved != 0)
+        {
+            edit_cursor_move (edit, moved);
+            moved = 0;
+        }
+
         switch ((int) ac)
         {
         case STACK_BOTTOM:
             goto done_undo;
-        case CURS_RIGHT:
-            edit_cursor_move (edit, 1);
-            break;
-        case CURS_LEFT:
-            edit_cursor_move (edit, -1);
-            break;
         case BACKSPACE:
         case BACKSPACE_BR:
             edit_backspace (edit, TRUE);
@@ -1551,6 +1560,8 @@ edit_do_undo (WEdit *edit)
         if (count++)
             edit->force |= REDRAW_PAGE;  // more than one pop usually means something big
     }
+    if (moved != 0)
+        edit_cursor_move (edit, moved);
 
     if (edit->start_display > ac - KEY_PRESS)
     {
@@ -1579,6 +1590,8 @@ edit_do_redo (WEdit *edit)
 {
     long ac;
     long count = 0;
+    // the moves of the cursor in a row, made as one, as in edit_do_undo ()
+    off_t moved = 0;
 
     if (edit->redo_stack_reset)
         return;
@@ -1589,16 +1602,23 @@ edit_do_redo (WEdit *edit)
     {
         off_t b;
 
+        if (ac == CURS_RIGHT || ac == CURS_LEFT)
+        {
+            moved += ac == CURS_RIGHT ? 1 : -1;
+            if (count++ != 0)
+                edit->force |= REDRAW_PAGE;
+            continue;
+        }
+        if (moved != 0)
+        {
+            edit_cursor_move (edit, moved);
+            moved = 0;
+        }
+
         switch ((int) ac)
         {
         case STACK_BOTTOM:
             goto done_redo;
-        case CURS_RIGHT:
-            edit_cursor_move (edit, 1);
-            break;
-        case CURS_LEFT:
-            edit_cursor_move (edit, -1);
-            break;
         case BACKSPACE:
         case BACKSPACE_BR:
             edit_backspace (edit, TRUE);
@@ -1637,6 +1657,8 @@ edit_do_redo (WEdit *edit)
         if (count++ != 0)
             edit->force |= REDRAW_PAGE;
     }
+    if (moved != 0)
+        edit_cursor_move (edit, moved);
 
     if (edit->start_display > ac - KEY_PRESS)
     {
