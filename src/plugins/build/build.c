@@ -701,11 +701,12 @@ build_output_show (build_t *build)
     for (p = text; *p != '\0'; p++)
         if (*p == '\n')
             lines++;
-    g_variant_dict_init (&dict, NULL);
-    g_variant_dict_insert (&dict, "text", "s", text);
-    g_variant_dict_insert (&dict, "cursorline", "b", build->listed);
+    // the window there is: its text and its title; else a new one below
     if (build->window != 0)
     {
+        g_variant_dict_init (&dict, NULL);
+        g_variant_dict_insert (&dict, "text", "s", text);
+        g_variant_dict_insert (&dict, "cursorline", "b", build->listed);
         g_variant_dict_insert (&dict, "id", "x", build->window);
         reply = build_viewer (build, "set_text", &dict);
         if (reply == NULL)
