@@ -27,6 +27,8 @@
 
 #include "tests/screen/editor.h"
 
+#include "lib/plugin-service.h"
+
 /* --------------------------------------------------------------------------------------------- */
 
 static gboolean
@@ -223,6 +225,8 @@ END_TEST
 
 /* the keys of the items of the menu of ctags (Alt-Z here), from the top or the bottom */
 #define M_END          "\033OF"
+#define M_HOME         "\033OH"
+#define T_TAB          "\t"
 #define M_UP           "\033OA"
 #define M_REINDEX      M_END M_UP T_ENTER
 #define M_REPOSITORIES M_END M_UP M_UP T_ENTER
@@ -292,6 +296,181 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+#define M_MEMBERS                                                                                  \
+    M_HOME T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_ENTER
+
+/* Class/struct members: the scope asked for, its fields with their types under it; Enter goes to
+   the one of the cursor */
+START_TEST (test_members)
+{
+    put ("shape.h", "struct point\n{\n    /* across */\n    int x;\n    // up\n    long y;\n};\n");
+    open_main ();
+    ctags_menu (M_MEMBERS);
+    answer ("Scope name (class, struct", "point" T_ENTER);
+    // the row of the scope first, its fields under it
+    answer ("|long ", T_DOWN T_DOWN T_ENTER);
+    key (ALT ('z'));
+    ck_assert (answered ());
+    ck_shown ("[shape.h]");
+    ck_shown ("6/8");
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Configuration: a box checked and OK keeps it; the dialog has it checked when it comes again */
+START_TEST (test_config)
+{
+    open_main ();
+    ctags_menu (M_END T_ENTER);
+    answer ("[ ] Case sensitive filter", T_TAB T_TAB T_TAB " " T_ENTER);
+    key (ALT ('z'));
+    ck_assert (answered ());
+    ctags_menu (M_END T_ENTER);
+    answer ("[x] Case sensitive filter", T_F10);
+    key (ALT ('z'));
+    ck_assert (answered ());
+}
+END_TEST
+
+/* the method @method of the service ctags with a{sv} of the root, @key and @value; NULL, the
+   message of the error kept */
+static char *call_error = NULL;
+
+static GVariant *
+call (const char *method, const char *key, const char *value)
+{
+    GVariantDict d;
+    GError *error = NULL;
+    GVariant *reply;
+
+    g_variant_dict_init (&d, NULL);
+    g_variant_dict_insert (&d, "root", "s", top);
+    if (key != NULL)
+        g_variant_dict_insert (&d, key, "s", value);
+    reply = mc_service_call ("ctags", method, g_variant_dict_end (&d), &error);
+    g_clear_pointer (&call_error, g_free);
+    if (reply == NULL)
+    {
+        call_error = g_strdup (error != NULL ? error->message : "");
+        g_clear_error (&error);
+    }
+    return reply;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the first symbol of the reply: its name, kind, file and line; the reply unreferenced */
+static void
+ck_first_symbol (GVariant *reply, const char *name, const char *kind, const char *file, int line)
+{
+    GVariant *symbols;
+    const char *n, *k, *f;
+    gint32 l;
+
+    ck_assert_msg (reply != NULL, "%s", call_error);
+    symbols = g_variant_lookup_value (reply, "symbols", G_VARIANT_TYPE ("a(sssi)"));
+    ck_assert_ptr_nonnull (symbols);
+    ck_assert_int_ge (g_variant_n_children (symbols), 1);
+    g_variant_get_child (symbols, 0, "(&s&s&si)", &n, &k, &f, &l);
+    ck_assert_str_eq (n, name);
+    ck_assert_str_eq (k, kind);
+    ck_assert_msg (g_str_has_suffix (f, file), "%s", f);
+    ck_assert_int_eq (l, line);
+    g_variant_unref (symbols);
+    g_variant_unref (reply);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The service ctags: the symbols of the index by a part of their name, the outline of a text,
+   the options of ctags for the project, the index made again; what is wrong said */
+START_TEST (test_service)
+{
+    GVariantDict d;
+    GVariant *reply;
+    const char *options;
+    const char text[] = "int\nfour (void)\n{\n    return 4;\n}\n";
+
+    open_main ();
+    ck_first_symbol (call ("symbols", "query", "twi"), "twice", "func", "/util.c", 4);
+
+    g_variant_dict_init (&d, NULL);
+    g_variant_dict_insert (&d, "file", "s", "x.c");
+    g_variant_dict_insert_value (
+        &d, "text", g_variant_new_fixed_array (G_VARIANT_TYPE_BYTE, text, sizeof (text) - 1, 1));
+    ck_first_symbol (mc_service_call ("ctags", "outline", g_variant_dict_end (&d), NULL), "four",
+                     "func", "x.c", 2);
+
+    reply = call ("options", NULL, NULL);
+    ck_assert_ptr_nonnull (reply);
+    ck_assert (g_variant_lookup (reply, "options", "&s", &options));
+    ck_assert_str_eq (options, "--sort=yes --fields=+ln");
+    g_variant_unref (reply);
+    // other options: the index is made again with them
+    g_variant_unref (call ("set_options", "options", "--sort=yes --fields=+lnS"));
+    reply = call ("options", NULL, NULL);
+    ck_assert (g_variant_lookup (reply, "options", "&s", &options));
+    ck_assert_str_eq (options, "--sort=yes --fields=+lnS");
+    g_variant_unref (reply);
+
+    reply = call ("reindex", NULL, NULL);
+    ck_assert_ptr_nonnull (reply);
+    g_variant_unref (reply);
+    ck_assert_ptr_null (call ("nope", NULL, NULL));
+    ck_assert_str_eq (call_error, "ctags: no method nope, or not its arguments");
+}
+END_TEST
+
+/* The tags file of the project's own, at its root: Reindex runs ctags into it again, at once */
+START_TEST (test_reindex_own_tags)
+{
+    char *command = g_strdup_printf ("cd '%s' && ctags -f tags --fields=+ln *.c *.h", top);
+
+    ck_assert (system (command) == 0);
+    g_free (command);
+    key (ALT ('T'));
+    tree_down_to ("main.c");
+    key ('\n');
+    ck_shown ("[main.c]");
+    ctags_menu (M_REINDEX);
+    answer ("Reindexed: ", T_ENTER);
+    key (ALT ('z'));
+    ck_assert (answered ());
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+fresh_known (void)
+{
+    GVariant *reply = call ("symbols", "query", "fresh");
+    GVariant *symbols = g_variant_lookup_value (reply, "symbols", G_VARIANT_TYPE ("a(sssi)"));
+    const gboolean known = symbols != NULL && g_variant_n_children (symbols) > 0;
+
+    if (symbols != NULL)
+        g_variant_unref (symbols);
+    g_variant_unref (reply);
+    return known;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* A file of the project saved: its index made again quietly, the new name in it */
+START_TEST (test_saved_reindexed)
+{
+    open_main ();
+    ck_assert (!fresh_known ());
+    key (KEY_M_CTRL | KEY_END);
+    type ("\nint\nfresh (void)\n{\n    return 1;\n}\n");
+    key (KEY_F (2));
+    ck_assert (pump (fresh_known, 10));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -302,6 +481,11 @@ main (void)
     // the index is made by a ctags of the machine
     if (ctags_usable ())
     {
+        tcase_add_test (tc_core, test_members);
+        tcase_add_test (tc_core, test_config);
+        tcase_add_test (tc_core, test_service);
+        tcase_add_test (tc_core, test_reindex_own_tags);
+        tcase_add_test (tc_core, test_saved_reindexed);
         tcase_add_test (tc_core, test_goto);
         tcase_add_test (tc_core, test_not_found);
         tcase_add_test (tc_core, test_history);
