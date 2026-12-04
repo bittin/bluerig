@@ -203,6 +203,39 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The same with a grep that knows neither --null nor -I, as busybox has */
+START_TEST (test_find_plain_grep)
+{
+    char *real = g_find_program_in_path ("grep");
+    char *up = g_path_get_dirname (top);
+    char *bin = g_build_filename (up, "bin", (char *) NULL);
+    char *grep = g_build_filename (bin, "grep", (char *) NULL);
+    char *script, *path;
+
+    ck_assert (real != NULL);
+    script = g_strdup_printf ("#!/bin/sh\nfor a; do case $a in --null|-I) exit 2;; esac; done\n"
+                              "exec %s \"$@\"\n",
+                              real);
+    ck_assert (g_mkdir_with_parents (bin, 0700) == 0);
+    ck_assert (g_file_set_contents (grep, script, -1, NULL));
+    ck_assert (chmod (grep, 0755) == 0);
+    path = g_strdup_printf ("%s:%s", bin, g_getenv ("PATH"));
+    g_setenv ("PATH", path, TRUE);
+    screen_type ("2 * x" T_ENTER);
+    key (ALT (KEY_F (7)));
+    ck_shown ("[util.c]");
+    ck_shown ("return 2 * x;");
+    g_free (path);
+    g_free (script);
+    g_free (grep);
+    g_free (bin);
+    g_free (up);
+    g_free (real);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Alt-T in the tree hides it, and shows it again */
 START_TEST (test_toggle_tree)
 {
@@ -260,24 +293,6 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* the search in the files is a grep that knows --null and -I, as GNU and BSD have; not busybox */
-static gboolean
-grep_has_null (void)
-{
-    const char *argv[] = { "grep", "--null", "-I", "-e", "x", "/dev/null", NULL };
-    int status = 0;
-
-    if (!g_spawn_sync (NULL, (char **) argv, NULL,
-                       G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL
-                           | G_SPAWN_STDERR_TO_DEV_NULL,
-                       NULL, NULL, NULL, NULL, &status, NULL))
-        return FALSE;
-    // no line found: 1; an option it does not know: 2
-    return WIFEXITED (status) && WEXITSTATUS (status) <= 1;
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
 int
 main (void)
 {
@@ -295,8 +310,8 @@ main (void)
     tcase_add_test (tc_core, test_alternate_none);
     tcase_add_test (tc_core, test_open_by_name);
     tcase_add_test (tc_core, test_recent);
-    if (grep_has_null ())
-        tcase_add_test (tc_core, test_find);
+    tcase_add_test (tc_core, test_find);
+    tcase_add_test (tc_core, test_find_plain_grep);
     tcase_add_test (tc_core, test_toggle_tree);
     have_ctags = ctags_usable ();
     if (have_ctags)
