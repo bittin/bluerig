@@ -121,6 +121,9 @@ mcterm_bash_integration (void)
         // Read by hand, and not by the terminal: there is no session to report to.
         "[[ -n ${MC_TERM_TOKEN-} ]] || return 0\n"
         "__mc_tok=$MC_TERM_TOKEN\n"
+        /* \[ \] tell readline what is not seen; a bash built without readline (no bind, as in
+           the build sandbox of nix) shows them as they are */
+        "if type bind >/dev/null 2>&1; then __mc_o='\\[' __mc_c='\\]'; else __mc_o= __mc_c=; fi\n"
         /* Bytes, not characters: a path is encoded as UTF-8 bytes, %D1%82 and not %442.
            In the C locale of musl a byte over 0x7F reads as U+DF80 plus the byte. */
         "__mc_pe(){\n"
@@ -143,8 +146,8 @@ mcterm_bash_integration (void)
            away. Put them back whenever they are gone. */
         " case ${PS1-} in\n"
         " *\"133;B;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\"*) ;;\n"
-        " *) PS1=\"\\[\\e]133;A;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\\a\\]${PS1-}"
-        "\\[\\e]133;B;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\\a\\]\";;\n"
+        " *) PS1=\"$__mc_o\\e]133;A;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\\a$__mc_c${PS1-}"
+        "$__mc_o\\e]133;B;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\\a$__mc_c\";;\n"
         " esac\n"
         " return $e\n"
         "}\n"
@@ -161,7 +164,7 @@ mcterm_bash_integration (void)
         "else\n"
         " PROMPT_COMMAND=__mc_pc\n"
         "fi\n"
-        "PS0=\"\\[\\e]133;C;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\\a\\]${PS0-}\"\n"
+        "PS0=\"$__mc_o\\e]133;C;" MCTERM_MARK_TOKEN_KEY "$__mc_tok\\a$__mc_c${PS0-}\"\n"
         "printf '\\033]7;file://__mc_sync__/" MCTERM_OSC7_TOKEN_PREFIX "%s\\007' \"$__mc_tok\"\n";
 
     return setup;
