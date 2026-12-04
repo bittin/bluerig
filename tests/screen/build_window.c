@@ -103,7 +103,10 @@ setup_built (void)
     ck_assert (unlink (makefile) == 0);
     g_free (makefile);
     put ("meson.build", "project('t', 'c')\nexecutable('prog', 'main.c', 'util.c')\n");
-    command = g_strdup_printf ("cd '%s' && meson setup build > /dev/null 2>&1", top);
+    // what meson says, shown when the setup fails
+    command = g_strdup_printf ("cd '%s' && meson setup build > ../meson.log 2>&1 || "
+                               "{ cat ../meson.log >&2; false; }",
+                               top);
     ck_assert_int_eq (system (command), 0);
     g_free (command);
     edit_set_startup_option ("debug", top);
