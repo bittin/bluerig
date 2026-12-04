@@ -112,6 +112,11 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* a ctags of the machine: the outline of a file is made by it */
+static gboolean have_ctags = FALSE;
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Enter on a directory opens it and closes it again */
 START_TEST (test_directory)
 {
@@ -131,7 +136,9 @@ START_TEST (test_open_file)
     key ('\n');
     ck_shown ("[main.c]");
     ck_shown ("return twice (2);");
-    ck_shown ("main ()");
+    // the functions come from a ctags of the machine
+    if (have_ctags)
+        ck_shown ("main ()");
 }
 END_TEST
 
@@ -282,7 +289,14 @@ main (void)
     tcase_add_test (tc_core, test_recent);
     tcase_add_test (tc_core, test_find);
     tcase_add_test (tc_core, test_toggle_tree);
-    tcase_add_test (tc_core, test_outline);
+    {
+        char *ctags = g_find_program_in_path ("ctags");
+
+        have_ctags = ctags != NULL;
+        g_free (ctags);
+    }
+    if (have_ctags)
+        tcase_add_test (tc_core, test_outline);
 
     // the project a work tree of git
     tc_git = tcase_create ("Git");

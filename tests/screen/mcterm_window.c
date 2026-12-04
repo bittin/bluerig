@@ -172,7 +172,8 @@ prompt_after (void)
 static gboolean
 sent_shown (void)
 {
-    return shown ("|sent ") || shown ("|$ sent ");
+    // "se''nt" as typed is not "sent"
+    return shown ("sent ");
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -346,11 +347,11 @@ START_TEST (test_shell_line)
     // the shell has wiped the line on the screen too
     ck_assert (pump (line_wiped, 10));
     ck_assert (mcterm_send_line (t, "echo se''nt"));
-    /* the echo of the line is off while it is written; when the tty reads it by then, the line
-       and its newline are not on the screen and the output follows the prompt */
+    /* the echo of the line is off while it is written; when the tty reads it by then, the line,
+       or its newline, is not on the screen and the output follows the prompt or the line */
     ck_assert (pump (sent_shown, 10));
     // the next one when the shell is back at its prompt
-    after = shown ("|sent ") ? "|sent " : "|$ sent ";
+    after = "sent ";
     ck_assert (pump (prompt_after, 10));
     ck_assert (mcterm_send_text (t, "echo te''xt\r"));
     ck_wait_for ("|text ");
