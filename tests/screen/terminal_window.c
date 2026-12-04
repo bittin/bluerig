@@ -118,14 +118,17 @@ open_shell (void)
 
     key (XCTRL ('o'));
     ck_wait_for ("|$ ");
-    /* the sh of busybox drops what is typed first after the startup line of the terminal: a
-       line that says it was read whole, typed again until it is */
+    /* the sh of busybox drops the keys that come right after the answer to its ESC[6n, a bug of
+       its read_key (): a line that says it was read whole, typed again until it is; then the
+       output cleared */
     for (i = 0; i < 5 && !ready_shown (); i++)
     {
         type ("\025echo re''ady\r");
         (void) pump (ready_shown, 2);
     }
     ck_assert (ready_shown ());
+    key (KEY_F (6));
+    ck_assert (!shown ("|ready "));
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -195,9 +198,9 @@ START_TEST (test_history)
     key (KEY_PPAGE);
     ck_shown ("|line-35 ");
     ck_assert (!shown ("|line-40 "));
-    // the top: the line that found the shell ready
+    // the top: the command that wrote them, under the rows the clearing left
     key (KEY_HOME | KEY_M_CTRL);
-    ck_shown ("|ready ");
+    ck_shown ("|$ for i in");
     ck_assert (!shown ("|line-35 "));
     key (KEY_END | KEY_M_CTRL);
     ck_shown ("|line-40 ");
@@ -233,9 +236,7 @@ START_TEST (test_quick_filter)
     key (ALT ('S'));
     type ("apple");
     ck_shown ("|Filter: apple ");
-    /* the first line of the output may be over the line typed: mcterm loses the newline of the
-       line now and then, a race of its own */
-    ck_shown ("apple pie");
+    ck_shown ("|apple pie ");
     ck_assert (!shown ("|berry "));
     key ('\n');
     ck_shown ("|apple tart ");
