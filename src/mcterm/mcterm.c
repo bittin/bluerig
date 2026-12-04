@@ -916,6 +916,20 @@ mcterm_write_silent (int master, const char *data, size_t len)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* A line sent to the shell. At its prompt, as it is: a shell that edits the line has the echo
+   of the tty off and shows the line itself, one that reads it cooked (dash) has the tty show it;
+   the echo turned off then lost the line, or its newline, when the tty read it meanwhile.  Else
+   typed ahead of a command, and shown once, by the prompt that reads it */
+static gboolean
+mcterm_write_line_part (WMcTerm *t, const char *data, size_t len)
+{
+    if (t->shell_at_prompt)
+        return mcterm_write_all (t->pty_master, (const unsigned char *) data, len);
+    return mcterm_write_silent (t->pty_master, data, len);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* A shell started with our startup files says it has read them with the first OSC 7;
    nothing is typed into it, so there is nothing to keep off the screen. */
 static void
@@ -3612,10 +3626,10 @@ mcterm_send_line (WMcTerm *t, const char *line)
 
     if (line != NULL && *line != '\0')
     {
-        if (!mcterm_write_silent (t->pty_master, line, strlen (line)))
+        if (!mcterm_write_line_part (t, line, strlen (line)))
             return FALSE;
     }
-    if (!mcterm_write_silent (t->pty_master, "\r", 1))
+    if (!mcterm_write_line_part (t, "\r", 1))
         return FALSE;
     if (t->osc7_capable)
     {

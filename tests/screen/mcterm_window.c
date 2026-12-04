@@ -383,9 +383,10 @@ START_TEST (test_shell_line)
     ck_assert (pump (line_wiped, 10));
     ck_assert_ptr_null (mcterm_shell_line_text (t));
     ck_assert (mcterm_send_line (t, "echo se''nt"));
-    /* the echo of the line is off while it is written; when the tty reads it by then, the line,
-       or its newline, is not on the screen and the output follows the prompt or the line */
+    // the line shown as typed, once, and its output on a line of its own
     ck_assert (pump (sent_shown, 10));
+    ck_shown ("|$ echo se''nt ");
+    ck_shown ("|sent ");
     // the next one when the shell is back at its prompt
     after = "sent ";
     ck_assert (pump (prompt_after, 10));
