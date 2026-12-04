@@ -1395,18 +1395,21 @@ complete_engine_fill_completions (WInput *in)
             str_next_char (&s);
     }
 
-    for (; s >= in->buffer->str; str_prev_char (&s))
+    /* back to a separator, the word after it; or to the start of the line, never before it: the
+       byte there is no part of the buffer */
+    for (;;)
     {
-        start = s - in->buffer->str;
         if (strchr (word_separators, *s) != NULL && !str_is_char_escaped (in->buffer->str, s))
+        {
+            if (s - in->buffer->str < end)
+                str_next_char (&s);
             break;
+        }
+        if (s == in->buffer->str)
+            break;
+        str_prev_char (&s);
     }
-
-    if (start < end)
-    {
-        str_next_char (&s);
-        start = s - in->buffer->str;
-    }
+    start = s - in->buffer->str;
 
     in->completions = try_complete (in->buffer->str, &start, &end, in->completion_flags);
 }

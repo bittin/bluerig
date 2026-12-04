@@ -360,9 +360,13 @@ START_TEST (test_service_profiles)
 
     // a profile of coverage next to the other one, its tests after its build
     {
+        // the dictionary copies the pairs, it does not take them
+        GVariant *args =
+            g_variant_ref_sink (args_of ("profile", "cov", "setup", "-Db_coverage=true", NULL));
         GVariantDict d;
 
-        g_variant_dict_init (&d, args_of ("profile", "cov", "setup", "-Db_coverage=true", NULL));
+        g_variant_dict_init (&d, args);
+        g_variant_unref (args);
         g_variant_dict_insert (&d, "coverage", "b", TRUE);
         g_variant_dict_insert (&d, "tests", "b", TRUE);
         reply = call ("create", g_variant_dict_end (&d));

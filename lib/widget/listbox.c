@@ -1053,8 +1053,10 @@ listbox_add_item (WListbox *l, listbox_append_t pos, int hotkey, const char *tex
  * @param free_data if TRUE free the @data when @l is destroyed,
  *
  * After this call, @text belongs to the @l and may no longer be modified by the caller.
+ * When the item is refused (no list, or a duplicate where they are not allowed), @text is freed,
+ * and @data too with @free_data.
  *
- * @return pointer to @text.
+ * @return pointer to @text, NULL when the item is refused.
  */
 char *
 listbox_add_item_take (WListbox *l, listbox_append_t pos, int hotkey, char *text, void *data,
@@ -1062,11 +1064,14 @@ listbox_add_item_take (WListbox *l, listbox_append_t pos, int hotkey, char *text
 {
     WLEntry *entry;
 
-    if (l == NULL)
+    // refused, what was given is freed: it is no one's else
+    if (l == NULL || (!l->allow_duplicates && listbox_search_text (l, text) >= 0))
+    {
+        g_free (text);
+        if (free_data)
+            g_free (data);
         return NULL;
-
-    if (!l->allow_duplicates && (listbox_search_text (l, text) >= 0))
-        return NULL;
+    }
 
     entry = g_new (WLEntry, 1);
     entry->text = text;
