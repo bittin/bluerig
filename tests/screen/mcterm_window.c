@@ -502,7 +502,7 @@ START_TEST (test_api)
     open_shell ();
     t = term ();
     ck_assert (mcterm_send_internal_line (t, "mkdir sub && cd sub"));
-    if (SHELL_DIR_IN_TITLE)
+    if (SHELL_MARKS_READ)
         ck_wait_for ("[~/work/sub]");
     ck_assert (mcterm_wait_for_prompt (t, 2000) || mcterm_shell_at_prompt (t));
 
@@ -523,7 +523,11 @@ START_TEST (test_api)
 
     // job control on: the program runs in a process group of its own, in front
     type ("set -m; sleep 5 1 2 3\r");
-    ck_assert (pump (sleep_runs, 10));
+    if (SHELL_MARKS_READ)
+        ck_assert (pump (sleep_runs, 10));
+    else
+        // the command is not known: a second for it to start
+        (void) pump (sleep_runs, 1);
     key (XCTRL ('c'));
     ck_assert (pump (prompt_after_interrupt, 10));
 
@@ -760,13 +764,13 @@ START_TEST (test_close_busy)
     answer ("Stop it?", "\033n");
     (void) send_message (dlg, WIDGET (menubar_find (dlg)), MSG_ACTION, CK_Close, NULL);
     ck_assert (answered ());
-    if (SHELL_DIR_IN_TITLE)
+    if (SHELL_MARKS_READ)
         ck_shown ("-[~/work");
     answer ("Stop it?", "\033y");
     (void) send_message (dlg, WIDGET (menubar_find (dlg)), MSG_ACTION, CK_Close, NULL);
     ck_assert (answered ());
     idle ();
-    if (SHELL_DIR_IN_TITLE)
+    if (SHELL_MARKS_READ)
         ck_assert (!shown ("-[~/work"));
 }
 END_TEST
