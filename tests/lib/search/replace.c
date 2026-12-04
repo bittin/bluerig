@@ -91,6 +91,16 @@ static const struct replace_ds
     { "(a)", "a", "\\x{41}\\x{e9}\\x{20ac}", "A\xc3\xa9\xe2\x82\xac" },
     { "(a)", "a", "\\x{4A}\\x41\\t\\n", "JA\t\n" },
     { "(a)", "a", "\\x{zz}", "x{zz}" },
+    /* four bytes of UTF-8, the last code point too */
+    { "(a)", "a", "\\x{1F600}", "\xf0\x9f\x98\x80" },
+    { "(a)", "a", "\\x{10FFFF}", "\xf4\x8f\xbf\xbf" },
+    /* \u and \l change the first character of a group, the rest of it kept */
+    { "(hello) (WORLD)", "hello WORLD", "\\u\\1 \\l\\2", "Hello wORLD" },
+    /* a change of case begins where it is written */
+    { "(b)", "b", "a\\U\\1", "aB" },
+    { "(B)", "B", "A\\L\\1", "Ab" },
+    /* ${ with no closing brace: the text as it is */
+    { "(a)", "a", "${1", "${1" },
     { "a", "a", "plain", "plain" },
 };
 
