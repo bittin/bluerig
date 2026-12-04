@@ -72,6 +72,7 @@ static GPtrArray *ctags_sel_entries = NULL;           /* borrowed */
 static char *ctags_sel_last_filter = NULL;            /* last text that triggered refilter */
 static const char *ctags_sel_root_dir = NULL;         /* borrowed, set by ctags_ui_set_root_dir */
 static ctags_entry_t *ctags_sel_preview_entry = NULL; /* entry currently shown in preview */
+static gboolean ctags_sel_by_file = FALSE;            /* the list of files, not of symbols */
 
 static WTable *ctags_refs_table = NULL;
 static GPtrArray *ctags_refs_entries = NULL; /* borrowed */
@@ -101,6 +102,20 @@ typedef struct
     ctags_entry_t *entry;
     int score;
 } ctags_sel_match_t;
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The file of @e from the root of the project, its whole path outside it */
+static const char *
+ctags_sel_file_of (const ctags_entry_t *e)
+{
+    const size_t len = ctags_sel_root_dir != NULL ? strlen (ctags_sel_root_dir) : 0;
+
+    if (len > 0 && strncmp (e->file, ctags_sel_root_dir, len) == 0
+        && e->file[len] == G_DIR_SEPARATOR)
+        return e->file + len + 1;
+    return e->file;
+}
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -213,14 +228,14 @@ ctags_sel_refilter (void)
         ctags_entry_t *e = (ctags_entry_t *) g_ptr_array_index (ctags_sel_entries, i);
         ctags_sel_match_t m;
 
-        if (e->name == NULL)
+        if (e->name == NULL || (ctags_sel_by_file && e->file == NULL))
             continue;
 
         if (*text == '\0')
             m.score = 0;
         else
         {
-            m.score = fuzzy_score (e->name, text, NULL);
+            m.score = fuzzy_score (ctags_sel_by_file ? ctags_sel_file_of (e) : e->name, text, NULL);
             if (m.score == 0)
                 continue;
         }
@@ -237,7 +252,9 @@ ctags_sel_refilter (void)
         ctags_entry_t *e = g_array_index (matches, ctags_sel_match_t, i).entry;
         char *label;
 
-        if (e->file != NULL)
+        if (ctags_sel_by_file)
+            label = g_strdup (ctags_sel_file_of (e));
+        else if (e->file != NULL)
         {
             const char *base = strrchr (e->file, G_DIR_SEPARATOR);
             base = (base != NULL) ? base + 1 : e->file;
@@ -442,6 +459,19 @@ ctags_ui_select (const char *title, GPtrArray *entries, const char *initial_filt
 
     widget_destroy (WIDGET (dlg));
     return result;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+ctags_entry_t *
+ctags_ui_select_file (const char *title, GPtrArray *entries, const char *initial_filter)
+{
+    ctags_entry_t *chosen;
+
+    ctags_sel_by_file = TRUE;
+    chosen = ctags_ui_select (title, entries, initial_filter);
+    ctags_sel_by_file = FALSE;
+    return chosen;
 }
 
 /* --------------------------------------------------------------------------------------------- */

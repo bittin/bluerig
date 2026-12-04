@@ -231,6 +231,7 @@ END_TEST
 #define M_REINDEX      M_END M_UP T_ENTER
 #define M_REPOSITORIES M_END M_UP M_UP T_ENTER
 #define M_LOAD_TAGS    M_END M_UP M_UP M_UP T_ENTER
+#define M_SEARCH_FILE  M_HOME T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_DOWN T_ENTER
 
 /* The menu of ctags, an item of it chosen by @keys */
 static void
@@ -238,6 +239,22 @@ ctags_menu (const char *keys)
 {
     answer ("| Go to declaration", keys);
 }
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Search file: the files whose name starts so, one row each, from the root of the project; the
+   first one gone to */
+START_TEST (test_search_file)
+{
+    open_main ();
+    ctags_menu (M_SEARCH_FILE);
+    answer ("File name or path:", "util" T_ENTER);
+    answer ("| util.c ", T_ENTER);
+    key (ALT ('z'));
+    ck_assert (answered ());
+    ck_shown ("[util.c]");
+}
+END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -318,12 +335,13 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* Configuration: a box checked and OK keeps it; the dialog has it checked when it comes again */
+/* Configuration: it opens on its first field, two Tabs to the first box; a box checked and OK
+   keeps it; the dialog has it checked when it comes again */
 START_TEST (test_config)
 {
     open_main ();
     ctags_menu (M_END T_ENTER);
-    answer ("[ ] Case sensitive filter", T_TAB T_TAB T_TAB " " T_ENTER);
+    answer ("[ ] Case sensitive filter", T_TAB T_TAB " " T_ENTER);
     key (ALT ('z'));
     ck_assert (answered ());
     ctags_menu (M_END T_ENTER);
@@ -491,6 +509,7 @@ main (void)
         tcase_add_test (tc_core, test_history);
         tcase_add_test (tc_core, test_find_declaration);
         tcase_add_test (tc_core, test_search_symbol);
+        tcase_add_test (tc_core, test_search_file);
         tcase_add_test (tc_core, test_symbols_in_file);
         tcase_add_test (tc_core, test_references);
         tcase_add_test (tc_core, test_complete);

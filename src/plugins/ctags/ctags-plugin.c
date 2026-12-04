@@ -1394,8 +1394,24 @@ ctags_search_file (ctags_data_t *d, WEdit *edit)
         return;
     }
 
+    // one row a file: the first symbol of each stands for it
+    {
+        GHashTable *seen = g_hash_table_new (g_str_hash, g_str_equal);
+        guint i = 0;
+
+        while (i < found->len)
+        {
+            const ctags_entry_t *e = g_ptr_array_index (found, i);
+
+            if (e->file == NULL || !g_hash_table_add (seen, e->file))
+                g_ptr_array_remove_index (found, i);
+            else
+                i++;
+        }
+        g_hash_table_destroy (seen);
+    }
     ctags_ui_set_root_dir (ctags_first_root_dir (d));
-    chosen = ctags_ui_select (_ ("Search File"), found, query);
+    chosen = ctags_ui_select_file (_ ("Search File"), found, query);
 
     if (chosen != NULL && chosen->file != NULL)
     {

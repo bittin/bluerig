@@ -38,6 +38,11 @@ void ctags_member_row_free (ctags_member_row_t *row);
  * Returns the selected entry, or NULL if cancelled. */
 ctags_entry_t *ctags_ui_select (const char *title, GPtrArray *entries, const char *initial_filter);
 
+/* The same for a list of files: one row a file, from the root of the project, filtered by its
+ * path; @entries has one entry of each file. */
+ctags_entry_t *ctags_ui_select_file (const char *title, GPtrArray *entries,
+                                     const char *initial_filter);
+
 /* Prompt for a symbol name (with history) and return it, or NULL if cancelled. */
 char *ctags_ui_prompt_symbol (const char *initial);
 
