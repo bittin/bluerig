@@ -463,6 +463,9 @@ START_TEST (test_keys)
     // a key it has no use for: what is marked stays
     key (KEY_F (9) + 100);
     ck_assert_int_eq (info (id, "selected"), 1);
+    // Unmark: the mark gone, the cursor where it is
+    key (key_of (CK_Unmark));
+    ck_assert_int_eq (info (id, "selected"), 0);
 }
 END_TEST
 

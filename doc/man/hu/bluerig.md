@@ -207,6 +207,7 @@ Az ablakok mozgathatók és átméretezhetők.
 | {{key:Mark|F3}} | A blokk kijelölésének kezdete vagy vége |
 | {{key:MarkColumn|F13}} | Oszlopblokk kezdete |
 | {{key:MarkAll|Ctrl-a}} | Az egész szöveg kijelölése |
+| {{key:Unmark|Alt-m}} | A blokk kijelölésének megszüntetése |
 | {{key:Copy|F5}} | A blokk másolása a kurzorhoz |
 | {{key:Move|F6}} | A blokk áthelyezése a kurzorhoz |
 | {{key:Remove|F8}} | A blokk törlése |

@@ -203,6 +203,7 @@ przesuwać i zmieniać ich rozmiar.
 | {{key:Mark|F3}} | Zaczyna albo kończy zaznaczanie bloku |
 | {{key:MarkColumn|F13}} | Zaczyna blok kolumnowy |
 | {{key:MarkAll|Ctrl-a}} | Zaznacza cały tekst |
+| {{key:Unmark|Alt-m}} | Usuwa zaznaczenie bloku |
 | {{key:Copy|F5}} | Kopiuje blok do kursora |
 | {{key:Move|F6}} | Przenosi blok do kursora |
 | {{key:Remove|F8}} | Usuwa blok |

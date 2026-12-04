@@ -205,6 +205,7 @@ between the open windows. Windows can be moved and resized.
 | {{key:Mark|F3}} | Start or end marking a block |
 | {{key:MarkColumn|F13}} | Start a column block |
 | {{key:MarkAll|Ctrl-a}} | Mark the whole text |
+| {{key:Unmark|Alt-m}} | Unmark the block |
 | {{key:Copy|F5}} | Copy the block to the cursor |
 | {{key:Move|F6}} | Move the block to the cursor |
 | {{key:Remove|F8}} | Delete the block |

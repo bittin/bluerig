@@ -322,6 +322,10 @@ Start a column block
 Mark the whole text
 
 .TP
+\fBAlt\-m\fP
+Unmark the block
+
+.TP
 \fBF5\fP
 Copy the block to the cursor
 

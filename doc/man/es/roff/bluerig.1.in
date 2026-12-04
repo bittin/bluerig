@@ -327,6 +327,10 @@ Empezar un bloque de columnas
 Marcar todo el texto
 
 .TP
+\fBAlt\-m\fP
+Desmarcar el bloque
+
+.TP
 \fBF5\fP
 Copiar el bloque al cursor
 

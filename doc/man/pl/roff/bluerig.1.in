@@ -320,6 +320,10 @@ Zaczyna blok kolumnowy
 Zaznacza cały tekst
 
 .TP
+\fBAlt\-m\fP
+Usuwa zaznaczenie bloku
+
+.TP
 \fBF5\fP
 Kopiuje blok do kursora
 

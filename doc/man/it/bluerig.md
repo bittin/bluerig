@@ -207,6 +207,7 @@ da una finestra aperta all'altra. Le finestre si possono spostare e ridimensiona
 | {{key:Mark|F3}} | Inizia o termina la selezione di un blocco |
 | {{key:MarkColumn|F13}} | Inizia un blocco a colonne |
 | {{key:MarkAll|Ctrl-a}} | Seleziona tutto il testo |
+| {{key:Unmark|Alt-m}} | Deseleziona il blocco |
 | {{key:Copy|F5}} | Copia il blocco al cursore |
 | {{key:Move|F6}} | Sposta il blocco al cursore |
 | {{key:Remove|F8}} | Cancella il blocco |
