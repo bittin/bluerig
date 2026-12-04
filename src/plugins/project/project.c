@@ -2316,9 +2316,17 @@ project_find_refill (void)
         find_any_case = project_find_any_case (text);
         /* -F: the text as it is, no pattern; -I: binary files skipped; -H: the name with one file
            too; --null: a NUL after the name, which may have a colon in it, the same in GNU and BSD
-           grep (-Z of BSD unpacks); the text and the list as arguments of sh, no quoting */
-        script = g_strdup_printf ("exec xargs -0 grep -n -H --null -I -F %s-e \"$1\" -- < \"$2\"",
-                                  find_any_case ? "-i " : "");
+           grep (-Z of BSD unpacks); the text and the list as arguments of sh, no quoting.  A grep
+           without --null and -I, as busybox has: one file at a time, its name and the NUL put
+           before each line by sh, binary files not skipped */
+        script = g_strdup_printf (
+            "grep -n -H --null -I -F -e x -- /dev/null >/dev/null 2>&1;"
+            " if [ $? -le 1 ]; then"
+            " exec xargs -0 grep -n -H --null -I -F %s-e \"$1\" -- < \"$2\"; fi;"
+            " exec xargs -0 sh -c 'p=$1; shift; for f; do grep -n -F %s-e \"$p\" -- \"$f\""
+            " | while IFS= read -r l || [ -n \"$l\" ]; do printf \"%%s\\0%%s\\n\" \"$f\" \"$l\";"
+            " done; done' sh \"$1\" < \"$2\"",
+            find_any_case ? "-i " : "", find_any_case ? "-i " : "");
         argv[0] = (char *) "/bin/sh";
         argv[1] = (char *) "-c";
         argv[2] = script;
