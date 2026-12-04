@@ -228,7 +228,10 @@ END_TEST
 START_TEST (test_quick_filter)
 {
     open_shell ();
-    type ("echo apple pie; echo ber''ry; echo apple tart\r");
+    // the line on the screen before it runs: its output after it, not in its echo
+    type ("echo apple pie; echo ber''ry; echo apple tart");
+    ck_wait_for ("|$ echo apple pie; echo ber''ry; echo apple tart");
+    type ("\r");
     ck_wait_for ("|apple tart ");
     key (ALT ('S'));
     type ("apple");

@@ -300,6 +300,24 @@ tree_down_to (const char *name)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* A ctags of the machine of the kind the plugins run, Universal or Exuberant: the ctags of BSD and
+   macOS knows none of their options */
+static inline gboolean
+ctags_usable (void)
+{
+    const char *argv[] = { "ctags", "--version", NULL };
+    char *out = NULL;
+    gboolean usable;
+
+    if (!g_spawn_sync (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                       NULL, NULL, &out, NULL, NULL, NULL))
+        return FALSE;
+    usable = out != NULL
+        && (strstr (out, "Universal Ctags") != NULL || strstr (out, "Exuberant Ctags") != NULL);
+    g_free (out);
+    return usable;
+}
+
 static inline void
 put (const char *rel, const char *text)
 {

@@ -190,6 +190,8 @@ START_TEST (test_error_without_file)
     file_error_message ("Cannot save 100%s", NULL);
     ck_assert_str_eq (told->str, "[Error] Cannot save 100%s\nPermission denied (13)");
     g_string_truncate (told, 0);
+    // the call before may change errno, as it does on Solaris
+    errno = EACCES;
     file_error_message ("Cannot save", "");
     ck_assert_str_eq (told->str, "[Error] Cannot save\nPermission denied (13)");
 }

@@ -116,6 +116,15 @@ open_shell (void)
         (void) pump (ready_shown, 2);
     }
     ck_assert (ready_shown ());
+    // what the shell said of its directory when the title does not show it, to see why
+    if (!shown ("-[~/work"))
+    {
+        const char *raw = mcterm_osc7_raw (term ());
+        char *seen = raw != NULL ? g_strescape (raw, NULL) : g_strdup ("(none)");
+
+        fprintf (stderr, "OSC 7: %s, home %s\n", seen, home);
+        g_free (seen);
+    }
 }
 
 /* --------------------------------------------------------------------------------------------- */

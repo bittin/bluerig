@@ -296,13 +296,11 @@ int
 main (void)
 {
     TCase *tc_core;
-    char *ctags;
 
     tc_core = tcase_create ("Core");
     tcase_add_checked_fixture (tc_core, setup, teardown);
     // the index is made by a ctags of the machine
-    ctags = g_find_program_in_path ("ctags");
-    if (ctags != NULL)
+    if (ctags_usable ())
     {
         tcase_add_test (tc_core, test_goto);
         tcase_add_test (tc_core, test_not_found);
@@ -316,7 +314,6 @@ main (void)
         tcase_add_test (tc_core, test_reindex);
         tcase_add_test (tc_core, test_load_tags);
     }
-    g_free (ctags);
 
     return mctest_run_all (tc_core);
 }

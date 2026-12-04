@@ -298,12 +298,7 @@ main (void)
     if (grep_has_null ())
         tcase_add_test (tc_core, test_find);
     tcase_add_test (tc_core, test_toggle_tree);
-    {
-        char *ctags = g_find_program_in_path ("ctags");
-
-        have_ctags = ctags != NULL;
-        g_free (ctags);
-    }
+    have_ctags = ctags_usable ();
     if (have_ctags)
         tcase_add_test (tc_core, test_outline);
 
