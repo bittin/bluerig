@@ -71,6 +71,8 @@ static const struct
     { &mc_data_str, EDIT_SYNTAX_FILE },
     { &mc_data_str, EDIT_HOME_CLIP_FILE },
     { &mc_data_str, MC_MACRO_FILE },
+    { &mc_data_str, MC_BASHRC_CUSTOM_PROFILE_FILE },
+    { &mc_data_str, MC_INPUTRC_FILE },
 
     // cache
     { &mc_cache_str, "bluerig.log" },
