@@ -30,6 +30,7 @@
 
 #include "lib/global.h"
 #include "lib/tty/color.h"
+#include "lib/tty/color-internal.h"
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -171,6 +172,135 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* a pair of @fg on @bg with @attrs, by their names */
+static int
+named_pair (const char *fg, const char *bg, const char *attrs)
+{
+    tty_color_pair_t color = {
+        .fg = (char *) fg, .bg = (char *) bg, .attrs = (char *) attrs, .pair_index = 0
+    };
+
+    return tty_try_alloc_color_pair (&color, FALSE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the names of the colors: of the 16, of the 256, of the grays, of the cube and of the true
+   colors; and back */
+START_TEST (test_color_names)
+{
+    ck_assert_int_eq (tty_color_get_index_by_name ("default"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name (NULL), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("nonsense"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("color200"), 200);
+    ck_assert_int_eq (tty_color_get_index_by_name ("color256"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("color20x"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("gray5"), 237);
+    ck_assert_int_eq (tty_color_get_index_by_name ("gray24"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("rgb123"), 16 + 36 + 12 + 3);
+    ck_assert_int_eq (tty_color_get_index_by_name ("rgb555"), 231);
+    ck_assert_int_eq (tty_color_get_index_by_name ("rgb623"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("rgb163"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("rgb126"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("rgb1234"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("#fA0"), FLAG_TRUECOLOR | 0xFFAA00);
+    ck_assert_int_eq (tty_color_get_index_by_name ("#1a2B3c"), FLAG_TRUECOLOR | 0x1A2B3C);
+    ck_assert_int_eq (tty_color_get_index_by_name ("#09"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("#12345g"), -1);
+    ck_assert_int_eq (tty_color_get_index_by_name ("#-12"), -1);
+
+    ck_assert_str_eq (tty_color_get_name_by_index (-1), "default");
+    ck_assert_str_eq (tty_color_get_name_by_index (200), "color200");
+    ck_assert_str_eq (tty_color_get_name_by_index (FLAG_TRUECOLOR | 0x1A2B3C), "#1A2B3C");
+    ck_assert_str_eq (tty_color_get_name_by_index (300), "default");
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the 256 colors as true colors: the grays, the cube; the 16 stay, past 255 none */
+START_TEST (test_256_to_truecolor)
+{
+    int gray;
+
+    /* a gray: xterm has 8 + 10 * (n - 232), here it is a step lighter; only that it is a gray is
+       checked */
+    gray = convert_256color_to_truecolor (240);
+    ck_assert_int_ne (gray & FLAG_TRUECOLOR, 0);
+    ck_assert_int_eq ((gray >> 16) & 0xFF, gray & 0xFF);
+    ck_assert_int_eq ((gray >> 8) & 0xFF, gray & 0xFF);
+    ck_assert_int_eq (convert_256color_to_truecolor (16), FLAG_TRUECOLOR | 0x000000);
+    ck_assert_int_eq (convert_256color_to_truecolor (196), FLAG_TRUECOLOR | 0xFF0000);
+    ck_assert_int_eq (convert_256color_to_truecolor (16 + 36 * 1 + 6 * 2 + 3),
+                      FLAG_TRUECOLOR | 0x5F87AF);
+    ck_assert_int_eq (convert_256color_to_truecolor (9), 9);
+    ck_assert_int_eq (convert_256color_to_truecolor (256), 0);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* a pair as 24-bit colors; the terminal's own as -1; an unknown pair */
+START_TEST (test_pair_rgb)
+{
+    int p = named_pair ("#102030", "color196", NULL);
+    int q = named_pair ("default", "rgb555", NULL);
+    int fg = 0, bg = 0;
+
+    ck_assert (tty_color_pair_rgb (p, &fg, &bg));
+    ck_assert_int_eq (fg, 0x102030);
+    ck_assert_int_eq (bg, 0xFF0000);
+    ck_assert (tty_color_pair_rgb (q, &fg, NULL));
+    ck_assert_int_eq (fg, -1);
+    ck_assert (tty_color_pair_rgb (q, NULL, &bg));
+    ck_assert_int_eq (bg, 0xFFFFFF);
+    ck_assert (!tty_color_pair_rgb (9999, &fg, &bg));
+    ck_assert_str_eq (tty_color_pair_background (p), "color196");
+    ck_assert_ptr_null (tty_color_pair_background (9999));
+    ck_assert_ptr_null (tty_color_pair_foreground (9999));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the text of one pair on the background of another, with attributes of its own; an unknown
+   pair */
+START_TEST (test_pair_compose)
+{
+    int text = named_pair ("red", "blue", "bold");
+    int ground = named_pair ("green", "yellow", NULL);
+    int both = tty_color_pair_compose (text, ground, "underline", FALSE);
+
+    ck_assert_int_ge (both, 0);
+    ck_assert_str_eq (tty_color_pair_foreground (both), "red");
+    ck_assert_str_eq (tty_color_pair_background (both), "yellow");
+    // the same again: the same pair
+    ck_assert_int_eq (tty_color_pair_compose (text, ground, "underline", FALSE), both);
+    ck_assert_int_eq (tty_color_pair_compose (text, 9999, NULL, FALSE), -1);
+    ck_assert_int_eq (tty_color_pair_compose (9999, ground, NULL, FALSE), -1);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* on a terminal of true colors only the 256 colors of a pair go as true colors */
+START_TEST (test_pair_converted)
+{
+    int p, q;
+
+    need_convert_256color = TRUE;
+    p = named_pair ("color196", "color21", NULL);
+    q = named_pair ("#010203", "#040506", NULL);
+    need_convert_256color = FALSE;
+    ck_assert_str_eq (tty_color_pair_foreground (p), "#FF0000");
+    ck_assert_str_eq (tty_color_pair_background (p), "#0000FF");
+    ck_assert_str_eq (tty_color_pair_foreground (q), "#010203");
+    ck_assert_str_eq (tty_color_pair_background (q), "#040506");
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -185,6 +315,11 @@ main (void)
     tcase_add_test (tc_core, test_shared_temp_pair_needs_every_release);
     tcase_add_test (tc_core, test_free_temp_keeps_permanent);
     tcase_add_test (tc_core, test_many_pairs);
+    tcase_add_test (tc_core, test_color_names);
+    tcase_add_test (tc_core, test_256_to_truecolor);
+    tcase_add_test (tc_core, test_pair_rgb);
+    tcase_add_test (tc_core, test_pair_compose);
+    tcase_add_test (tc_core, test_pair_converted);
 
     return mctest_run_all (tc_core);
 }

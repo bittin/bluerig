@@ -29,8 +29,11 @@
 #include "tests/mctest.h"
 
 #include <errno.h>
-#include <stdio.h>  // remove ()
+#include <glib/gstdio.h>  // g_mkdir ()
+#include <unistd.h>       // symlink ()
 
+#include "lib/fileloc.h"
+#include "lib/mcconfig.h"
 #include "lib/strutil.h"
 #include "lib/util.h"
 
@@ -51,18 +54,10 @@ setup (void)
 static void
 teardown (void)
 {
-    GDir *d = g_dir_open (dir, 0, NULL);
-    const char *name;
+    const char *argv[] = { "rm", "-rf", dir, NULL };
 
-    while ((name = g_dir_read_name (d)) != NULL)
-    {
-        char *path = g_build_filename (dir, name, (char *) NULL);
-
-        (void) remove (path);
-        g_free (path);
-    }
-    g_dir_close (d);
-    (void) remove (dir);
+    (void) g_spawn_sync (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL,
+                         NULL, NULL);
     g_free (dir);
     str_uninit_strings ();
 }
@@ -104,6 +99,8 @@ START_TEST (test_size_trunc_len)
     ck_size (12345, 4, 0, TRUE, "12k");
     ck_size (12600, 4, 0, TRUE, "13k");
     ck_size (1536, 3, 0, FALSE, "2K");
+    // a field wider than any number: as wide as the widest
+    ck_size (1536, 25, 0, FALSE, "1536");
     ck_size (UINTMAX_C (5) * 1024 * 1024 * 1024, 4, 0, FALSE, "5G");
     // in units of K already
     ck_size (2048, 4, 1, FALSE, "2M");
@@ -198,6 +195,13 @@ START_TEST (test_is_printable)
     mc_global.tty.xterm_flag = FALSE;
     ck_assert (is_printable ('a'));
     ck_assert (!is_printable ('\t'));
+    // an 8-bit codepage on the screen: the locale says, 0x85 too
+    mc_global.utf8_display = FALSE;
+    mc_global.display_codepage = 1;
+    ck_assert (is_printable ('a'));
+    ck_assert (!is_printable ('\t'));
+    mc_global.display_codepage = 0;
+    mc_global.utf8_display = TRUE;
 }
 END_TEST
 
@@ -227,6 +231,153 @@ START_TEST (test_backup)
     ck_assert (!mc_util_make_backup_if_possible (path, "~"));
     g_free (backup);
     g_free (path);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* A backup that cannot be written: in no directory, or on a full disk */
+START_TEST (test_backup_fails)
+{
+    char *path = file ("f.txt", NULL);
+    char *full = g_strconcat (path, "~", (char *) NULL);
+    GString *big = g_string_new ("");
+    int i;
+
+    // more than the buffer of the stream holds, so that writing it fails at once
+    for (i = 0; i < 100000; i++)
+        g_string_append (big, "0123456789");
+    ck_assert (g_file_set_contents (path, big->str, (gssize) big->len, NULL));
+    g_string_free (big, TRUE);
+    ck_assert (!mc_util_make_backup_if_possible (path, "/no/such/dir~"));
+    if (symlink ("/dev/full", full) == 0)
+        ck_assert (!mc_util_make_backup_if_possible (path, "~"));
+    // nothing to bring back
+    ck_assert (!mc_util_restore_from_backup_if_possible (path, ".none"));
+    g_free (full);
+    g_free (path);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the file of the positions, in the config of the test */
+static char *
+filepos (const char *text)
+{
+    char *fn;
+
+    g_setenv ("XDG_CONFIG_HOME", dir, TRUE);
+    g_setenv ("XDG_DATA_HOME", dir, TRUE);
+    g_setenv ("XDG_CACHE_HOME", dir, TRUE);
+    fn = mc_config_get_full_path (MC_FILEPOS_FILE);
+    ck_assert_ptr_nonnull (fn);
+    if (text != NULL)
+        ck_assert (g_file_set_contents (fn, text, -1, NULL));
+    return fn;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The position of a file read back: the line alone, the line and the column, all of it with the
+   bookmarks; a record with a space in it is not one; a name with nothing after it is line 1 */
+START_TEST (test_filepos_load)
+{
+    long line, column;
+    off_t offset;
+    GArray *marks = NULL;
+
+    g_free (filepos ("/x/one 12\n"
+                     "/x/two 4;6\n"
+                     "/x/three 4;6;80;10;20\n"
+                     "/x/four 1 2\n"
+                     "/x/five "));
+
+    load_file_position ("/x/one", &line, &column, &offset, NULL);
+    ck_assert_int_eq (line, 12);
+    ck_assert_int_eq (column, 0);
+    ck_assert_int_eq (offset, 0);
+
+    load_file_position ("/x/two", &line, &column, &offset, NULL);
+    ck_assert_int_eq (line, 4);
+    ck_assert_int_eq (column, 6);
+    ck_assert_int_eq (offset, 0);
+
+    load_file_position ("/x/three", &line, &column, &offset, &marks);
+    ck_assert_int_eq (line, 4);
+    ck_assert_int_eq (column, 6);
+    ck_assert_int_eq (offset, 80);
+    ck_assert_uint_eq (marks->len, 2);
+    ck_assert_uint_eq (g_array_index (marks, size_t, 0), 10);
+    ck_assert_uint_eq (g_array_index (marks, size_t, 1), 20);
+    g_array_free (marks, TRUE);
+
+    load_file_position ("/x/four", &line, &column, &offset, NULL);
+    ck_assert_int_eq (line, 1);
+    ck_assert_int_eq (column, 0);
+
+    load_file_position ("/x/five", &line, &column, &offset, NULL);
+    ck_assert_int_eq (line, 1);
+    ck_assert_int_eq (column, 0);
+    ck_assert_int_eq (offset, 0);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* A position saved first, its old record gone, no more records kept than the settings say */
+START_TEST (test_filepos_save)
+{
+    char *fn = filepos ("/x/a 2;0;0\n/x/b 3;0;0\n/x/c 4;0;0\n/x/d 5;0;0\n");
+    char *ini = g_build_filename (dir, "ini", (char *) NULL);
+    GArray *marks = g_array_new (FALSE, FALSE, sizeof (size_t));
+    size_t mark = 7;
+    char *text = NULL;
+
+    ck_assert (g_file_set_contents (ini, "[" CONFIG_APP_SECTION "]\nfilepos_max_saved_entries=2\n",
+                                    -1, NULL));
+    mc_global.main_config = mc_config_init (ini, TRUE);
+    g_array_append_val (marks, mark);
+    save_file_position ("/x/b", 9, 1, 50, marks);
+    ck_assert (g_file_get_contents (fn, &text, NULL, NULL));
+    ck_assert_str_eq (text, "/x/b 9;1;50;7\n/x/a 2;0;0\n/x/c 4;0;0\n");
+    g_free (text);
+    mc_config_deinit (mc_global.main_config);
+    mc_global.main_config = NULL;
+    g_free (ini);
+    g_free (fn);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The file of the positions cannot be written: nothing saved, the bookmarks freed all the same */
+START_TEST (test_filepos_unwritable)
+{
+    char *fn = filepos (NULL);
+    GArray *marks = g_array_new (FALSE, FALSE, sizeof (size_t));
+
+    ck_assert_int_eq (g_mkdir (fn, 0700), 0);
+    save_file_position ("/x/a", 3, 0, 0, marks);
+    ck_assert (g_file_test (fn, G_FILE_TEST_IS_DIR));
+    g_free (fn);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The time passed: within the delay or not, the clock gone back */
+START_TEST (test_time_elapsed)
+{
+    gint64 stamp = g_get_monotonic_time ();
+
+    ck_assert (!mc_time_elapsed (&stamp, (gint64) G_USEC_PER_SEC * 3600));
+    stamp = 0;
+    ck_assert (mc_time_elapsed (&stamp, 1));
+    ck_assert_int_gt (stamp, 0);
+    stamp = G_MAXINT64 / 2;
+    ck_assert (mc_time_elapsed (&stamp, 1));
+    ck_assert_int_lt (stamp, G_MAXINT64 / 2);
 }
 END_TEST
 
@@ -303,6 +454,11 @@ main (void)
     tcase_add_test (tc_core, test_small);
     tcase_add_test (tc_core, test_is_printable);
     tcase_add_test (tc_core, test_backup);
+    tcase_add_test (tc_core, test_backup_fails);
+    tcase_add_test (tc_core, test_filepos_load);
+    tcase_add_test (tc_core, test_filepos_save);
+    tcase_add_test (tc_core, test_filepos_unwritable);
+    tcase_add_test (tc_core, test_time_elapsed);
     tcase_add_test (tc_core, test_home_file);
     // ***********************************
 

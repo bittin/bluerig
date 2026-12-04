@@ -1,5 +1,6 @@
 # the tests of the terminal, as they are in mc
 foreach name : ['ansi_sgr', 'mcterm_filter', 'mcterm_key_encode', 'vterm_screen', 'mcterm_osc7_parse', 'mcterm_protocol_parse',
+                'mcterm_setup',
                 'mcterm_pty_send', 'mcterm_select', 'vterm_modes']
   test(name,
     executable(name, name + '.c',

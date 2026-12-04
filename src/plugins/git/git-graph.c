@@ -155,8 +155,9 @@ git_read_graph (git_t *git)
         git->graph_limit = GIT_LOG_STEP;
     n = g_strdup_printf ("%d", git->graph_limit);
     {
-        // HEAD in each, a detached one having no branch at it
-        const char *args[10] = { "log", "--topo-order", "-n", n, GIT_LOG_FORMAT };
+        // HEAD in each, a detached one having no branch at it; the five, four refs at most, "--"
+        // and the end
+        const char *args[11] = { "log", "--topo-order", "-n", n, GIT_LOG_FORMAT };
         int i = 5;
 
         switch (git->graph_refs)

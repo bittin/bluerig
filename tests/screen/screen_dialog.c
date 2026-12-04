@@ -23,13 +23,13 @@
    along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#define TEST_SUITE_NAME "/lib/widget/screen"
+#define TEST_SUITE_NAME "/screen/widget"
 
 #include "tests/mctest.h"
 
 #include "lib/widget.h"
 
-#include "tests/screen.h"
+#include "tests/screen/screen.h"
 
 /* --------------------------------------------------------------------------------------------- */
 

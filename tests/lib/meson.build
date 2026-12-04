@@ -21,6 +21,7 @@ lib_tests = {
   'utilunix__my_system_fork_child': 'utilunix__my_system-fork_child.c',
   'lib_small': 'lib_small.c',
   'util_misc': 'util_misc.c',
+  'shell': 'shell.c',
   'x_basename': 'x_basename.c',
 }
 
@@ -38,6 +39,15 @@ if get_option('screen') == 'slang'
     executable('skin_colors', 'skin_colors.c', c_args: test_c_args, dependencies: test_lib_deps),
     workdir: meson.current_build_dir(),
     suite: 'lib')
+  # lib/tty on a pseudo-terminal: what it asks of the terminal and writes to it
+  if have_terminal
+    test('tty_terminal',
+      executable('tty_terminal', 'tty_terminal.c', c_args: test_c_args,
+        dependencies: [test_lib_deps, terminal_dep]),
+      workdir: meson.current_build_dir(),
+      suite: 'lib',
+      timeout: 60)
+  endif
   test('skin_lines',
     executable('skin_lines', 'skin_lines.c', c_args: test_c_args, dependencies: test_lib_deps),
     workdir: meson.current_build_dir(),
@@ -80,6 +90,8 @@ if have_gmodule
       workdir: meson.current_build_dir(),
       suite: 'lib')
   endif
+
+  subdir('editor_plugin')
 endif
 
 subdir('mcconfig')

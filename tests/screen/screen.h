@@ -22,13 +22,14 @@
    along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#ifndef MC__TESTS_SCREEN_H
-#define MC__TESTS_SCREEN_H
+#ifndef MC__TESTS_SCREEN_SCREEN_H
+#define MC__TESTS_SCREEN_SCREEN_H
 
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -149,6 +150,19 @@ screen_close (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* @keys typed on the terminal: a dialog run by the code under test reads them, as it reads the
+   keys of the user */
+static inline void
+screen_type (const char *keys)
+{
+    size_t len = strlen (keys);
+
+    if (write (screen_master, keys, len) != (ssize_t) len)
+        abort ();
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* The cell at @row, @col of what was drawn */
 static inline gboolean
 screen_cell (int row, int col, SLsmg_Char_Type *cell)
@@ -261,4 +275,4 @@ screen_color (int row, int col)
 
 /* --------------------------------------------------------------------------------------------- */
 
-#endif /* MC__TESTS_SCREEN_H */
+#endif /* MC__TESTS_SCREEN_SCREEN_H */
