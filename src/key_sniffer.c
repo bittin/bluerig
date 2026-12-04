@@ -311,7 +311,7 @@ key_sniffer (void)
                       ks_capture_btn);
     group_add_widget (g, btn);
     group_add_widget (g,
-                      button_new (11, width / 2 + 5, B_CANCEL, NORMAL_BUTTON, _ ("&Close"), NULL));
+                      button_new (11, width / 2 + 5, B_CANCEL, NORMAL_BUTTON, _ ("C&lose"), NULL));
 
     dlg_run (dlg);
     widget_destroy (WIDGET (dlg));

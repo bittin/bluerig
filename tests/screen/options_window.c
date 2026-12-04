@@ -192,8 +192,8 @@ END_TEST
 START_TEST (test_sniffer)
 {
     answer ("Key sniffer", "\t" T_ENTER T_F5);
-    // Capture key and Close both have the hotkey c: F10 closes
-    answer ("Action:   editor/Copy", T_F10);
+    // Close by its hotkey, not that of Capture key
+    answer ("Action:   editor/Copy", "l");
     options ("n");
 }
 END_TEST
