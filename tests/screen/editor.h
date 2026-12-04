@@ -72,6 +72,9 @@
 /* the home of the test, and the directory of its files in it */
 static char *home = NULL;
 static char *top = NULL;
+/* The home of the tests of a process that runs more than one, as with CK_FORK=no: GLib finds the
+   directories of the user once, and a test after the first would look in a home gone */
+static char *home_of_process = NULL;
 /* the screen of the editor */
 static WDialog *dlg = NULL;
 
@@ -355,13 +358,24 @@ editor_setup (const char *name)
     // the settings of the user are not those of the test
     // in /tmp when there is one: the temporary directory of macOS has so long a name that a
     // dialog with a path in it is cut at the left
-    xdg = g_build_filename (g_file_test ("/tmp", G_FILE_TEST_IS_DIR) ? "/tmp" : g_get_tmp_dir (),
-                            "bluerig-screen-XXXXXX", (char *) NULL);
-    ck_assert (g_mkdtemp (xdg) != NULL);
-    // the real path, as a shell says where it is: on macOS /tmp and /var are links to /private
-    home = realpath (xdg, NULL);
-    ck_assert (home != NULL);
-    g_free (xdg);
+    if (home_of_process != NULL)
+    {
+        // made again where it was, empty
+        ck_assert (g_mkdir (home_of_process, 0700) == 0);
+        home = g_strdup (home_of_process);
+    }
+    else
+    {
+        xdg =
+            g_build_filename (g_file_test ("/tmp", G_FILE_TEST_IS_DIR) ? "/tmp" : g_get_tmp_dir (),
+                              "bluerig-screen-XXXXXX", (char *) NULL);
+        ck_assert (g_mkdtemp (xdg) != NULL);
+        // the real path, as a shell says where it is: on macOS /tmp and /var are links to /private
+        home = realpath (xdg, NULL);
+        ck_assert (home != NULL);
+        g_free (xdg);
+        home_of_process = g_strdup (home);
+    }
     g_setenv ("HOME", home, TRUE);
     xdg = g_build_filename (home, ".config", (char *) NULL);
     g_setenv ("XDG_CONFIG_HOME", xdg, TRUE);
