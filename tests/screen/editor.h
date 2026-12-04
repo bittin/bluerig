@@ -57,6 +57,14 @@
 #define T_DOWN  "\033OB"
 #define T_ENTER "\r"
 
+/* The directory of a shell in the title of its window. Not on macOS for now: /bin/sh is bash 3.2
+   there, its readline counts the marks of the prompt as text and wraps the prompt inside OSC 7 */
+#ifdef __APPLE__
+#define SHELL_DIR_IN_TITLE 0
+#else
+#define SHELL_DIR_IN_TITLE 1
+#endif
+
 /* @text on the screen; else the screen there is, to see why */
 #define ck_shown(text)                                                                             \
     do                                                                                             \

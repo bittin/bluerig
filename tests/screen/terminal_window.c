@@ -167,7 +167,8 @@ forty_lines (void)
 START_TEST (test_open)
 {
     open_shell ();
-    ck_shown ("[~/work]");
+    if (SHELL_DIR_IN_TITLE)
+        ck_shown ("[~/work]");
     // the quotes go: what is shown is what the command wrote, not what was typed
     type ("echo he''llo\r");
     ck_wait_for ("|hello ");
@@ -180,6 +181,8 @@ END_TEST
 START_TEST (test_cd)
 {
     open_shell ();
+    if (!SHELL_DIR_IN_TITLE)
+        return;
     type ("mkdir sub && cd sub\r");
     ck_wait_for ("[~/work/sub]");
 }
@@ -287,9 +290,8 @@ START_TEST (test_toggle)
     type ("echo he''llo\r");
     ck_wait_for ("|hello ");
     key (XCTRL ('o'));
-    ck_assert (!shown ("[~/work]"));
+    ck_assert (!shown ("|hello "));
     key (XCTRL ('o'));
-    ck_shown ("[~/work]");
     ck_shown ("|hello ");
 }
 END_TEST
@@ -304,7 +306,8 @@ START_TEST (test_exit)
     ck_wait_for ("[Shell (exited)]");
     ck_shown ("|[ Process exited ]");
     key (XCTRL ('o'));
-    ck_wait_for ("[~/work]");
+    if (SHELL_DIR_IN_TITLE)
+        ck_wait_for ("[~/work]");
     ck_wait_for ("|$ ");
     ck_assert (!shown ("|hello "));
 }
