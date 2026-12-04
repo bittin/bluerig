@@ -403,8 +403,6 @@ editor_setup (const char *name)
     edit_options.confirm_save = FALSE;
     // what main () makes: no macros of the user
     macros_list = g_array_new (TRUE, FALSE, sizeof (macros_t));
-    // the keys bluerig has when the user changed none
-    keymap_load (FALSE);
     // what main () answers: the help, the clipboard
     ck_assert (events_init (NULL));
     // the ini of the user, as load_setup () opens it: the settings of the plugins kept there
@@ -414,6 +412,7 @@ editor_setup (const char *name)
         mc_global.main_config = mc_config_init (ini, FALSE);
         g_free (ini);
     }
+    // the keys bluerig has when the user changed none: screen_open () loads them
     screen_open (SCREEN_ROWS, SCREEN_COLS);
     signal (SIGALRM, hung);
     alarm (20);
@@ -457,7 +456,6 @@ editor_teardown (void)
     (void) events_deinit (NULL);
     mc_config_deinit (mc_global.main_config);
     mc_global.main_config = NULL;
-    keymap_free ();
     free_codepages_list ();
     g_array_free (macros_list, TRUE);
     macros_list = NULL;
