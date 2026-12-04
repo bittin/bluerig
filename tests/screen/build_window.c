@@ -309,6 +309,23 @@ build_done (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* whether @path is an ELF file */
+static gboolean
+elf_file (const char *path)
+{
+    char head[4] = { 0 };
+    FILE *f = fopen (path, "rb");
+
+    if (f == NULL)
+        return FALSE;
+    if (fread (head, 1, sizeof (head), f) != sizeof (head))
+        head[0] = '\0';
+    fclose (f);
+    return memcmp (head, "\177ELF", 4) == 0;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* The service of the build: the profile there is, a profile of coverage made, what is wrong
    said */
 START_TEST (test_service_profiles)
@@ -381,19 +398,24 @@ START_TEST (test_service_run)
     // quiet: the window of the output is not shown
     ck_assert (pump (build_done, 30));
     ck_assert (!shown ("Built."));
-    reply = call ("info", args_of (NULL));
-    ck_assert_ptr_nonnull (reply);
-    ck_assert (g_variant_lookup (reply, "programs", "^a&s", &programs));
-    ck_assert_int_eq (g_strv_length ((char **) programs), 1);
-    ck_assert_str_eq (programs[0], prog);
-    g_free (programs);
-    g_variant_unref (reply);
+    ck_assert (g_file_test (prog, G_FILE_TEST_IS_EXECUTABLE));
+    // the programs are the ELF files of the build directory: none on macOS
+    if (elf_file (prog))
+    {
+        reply = call ("info", args_of (NULL));
+        ck_assert_ptr_nonnull (reply);
+        ck_assert (g_variant_lookup (reply, "programs", "^a&s", &programs));
+        ck_assert_int_eq (g_strv_length ((char **) programs), 1);
+        ck_assert_str_eq (programs[0], prog);
+        g_free (programs);
+        g_variant_unref (reply);
 
-    g_variant_dict_init (&d, NULL);
-    g_variant_dict_insert (&d, "path", "s", prog);
-    reply = call ("elf", g_variant_dict_end (&d));
-    ck_assert (take_bool (g_variant_ref (reply), "executable"));
-    ck_assert (take_bool (reply, "debug_info"));
+        g_variant_dict_init (&d, NULL);
+        g_variant_dict_insert (&d, "path", "s", prog);
+        reply = call ("elf", g_variant_dict_end (&d));
+        ck_assert (take_bool (g_variant_ref (reply), "executable"));
+        ck_assert (take_bool (reply, "debug_info"));
+    }
 
     ck_assert (
         take_bool (call ("configure", args_of ("setup", "-Dbuildtype=release", NULL)), "started"));
