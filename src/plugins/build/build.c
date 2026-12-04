@@ -134,6 +134,7 @@ typedef struct
     char *defaults_root;              // the project of the defaults below
     char *defaults;                   // the options of its meson.build, as meson prints them
     gint64 defaults_time;             // build_meson_time () when they were read
+    gboolean exit_waited;             // its output over, its process waited for when idle
 } build_t;
 
 /*** forward declarations (file scope functions) *************************************************/
@@ -142,6 +143,7 @@ static void build_list_cursor (build_t *build);
 static void build_options_view_done (struct build_options_view *view, gboolean ok);
 static void build_options_view_redraw (struct build_options_view *view);
 static void build_options_view_wait (struct build_options_view *view);
+static void build_wait_exit (void *data);
 /* The profile whose data of coverage is read: that of coverage, else the active one when it
    builds for coverage, else the first one that does; NULL when none does */
 static const build_profile_t *build_coverage_profile (const build_profiles_t *profiles,
@@ -1087,6 +1089,12 @@ build_output_ready (int fd, void *data)
             build_options_view_wait (build->view);
             return 1;
         }
+        // else the editor, when idle: the end is told then, no key needed
+        if (!build->exit_waited && build->host->call_later != NULL)
+        {
+            build->exit_waited = TRUE;
+            build->host->call_later (build->host, build_wait_exit, build);
+        }
     }
     return 0;
 }
@@ -1118,6 +1126,23 @@ build_running (build_t *build)
         return FALSE;
     }
     return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The process of a build whose output is over, waited for a little at a time while the editor
+   is idle: its end is told when it comes */
+static void
+build_wait_exit (void *data)
+{
+    build_t *build = (build_t *) data;
+
+    build->exit_waited = FALSE;
+    if (build->output_fd >= 0 || !build_running (build))
+        return;
+    g_usleep (10 * 1000);
+    build->exit_waited = TRUE;
+    build->host->call_later (build->host, build_wait_exit, build);
 }
 
 /* --------------------------------------------------------------------------------------------- */

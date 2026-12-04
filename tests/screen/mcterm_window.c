@@ -383,9 +383,10 @@ START_TEST (test_shell_line)
     ck_assert (pump (line_wiped, 10));
     ck_assert_ptr_null (mcterm_shell_line_text (t));
     ck_assert (mcterm_send_line (t, "echo se''nt"));
-    /* the echo of the line is off while it is written; when the tty reads it by then, the line,
-       or its newline, is not on the screen and the output follows the prompt or the line */
+    // the line shown as typed, once, and its output on a line of its own
     ck_assert (pump (sent_shown, 10));
+    ck_shown ("|$ echo se''nt ");
+    ck_shown ("|sent ");
     // the next one when the shell is back at its prompt
     after = "sent ";
     ck_assert (pump (prompt_after, 10));
@@ -502,8 +503,7 @@ START_TEST (test_api)
     open_shell ();
     t = term ();
     ck_assert (mcterm_send_internal_line (t, "mkdir sub && cd sub"));
-    if (SHELL_MARKS_READ)
-        ck_wait_for ("[~/work/sub]");
+    ck_wait_for ("[~/work/sub]");
     ck_assert (mcterm_wait_for_prompt (t, 2000) || mcterm_shell_at_prompt (t));
 
     // more than four words: the name and dots, cut to the width
@@ -523,11 +523,12 @@ START_TEST (test_api)
 
     // job control on: the program runs in a process group of its own, in front
     type ("set -m; sleep 5 1 2 3\r");
-    if (SHELL_MARKS_READ)
-        ck_assert (pump (sleep_runs, 10));
-    else
-        // the command is not known: a second for it to start
-        (void) pump (sleep_runs, 1);
+#ifdef __linux__
+    ck_assert (pump (sleep_runs, 10));
+#else
+    // the name of a program is read from /proc only: a second for it to start
+    (void) pump (sleep_runs, 1);
+#endif
     key (XCTRL ('c'));
     ck_assert (pump (prompt_after_interrupt, 10));
 
@@ -764,14 +765,12 @@ START_TEST (test_close_busy)
     answer ("Stop it?", "\033n");
     (void) send_message (dlg, WIDGET (menubar_find (dlg)), MSG_ACTION, CK_Close, NULL);
     ck_assert (answered ());
-    if (SHELL_MARKS_READ)
-        ck_shown ("-[~/work");
+    ck_shown ("-[~/work");
     answer ("Stop it?", "\033y");
     (void) send_message (dlg, WIDGET (menubar_find (dlg)), MSG_ACTION, CK_Close, NULL);
     ck_assert (answered ());
     idle ();
-    if (SHELL_MARKS_READ)
-        ck_assert (!shown ("-[~/work"));
+    ck_assert (!shown ("-[~/work"));
 }
 END_TEST
 

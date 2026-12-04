@@ -167,8 +167,7 @@ forty_lines (void)
 START_TEST (test_open)
 {
     open_shell ();
-    if (SHELL_MARKS_READ)
-        ck_shown ("[~/work]");
+    ck_shown ("[~/work]");
     // the quotes go: what is shown is what the command wrote, not what was typed
     type ("echo he''llo\r");
     ck_wait_for ("|hello ");
@@ -181,8 +180,6 @@ END_TEST
 START_TEST (test_cd)
 {
     open_shell ();
-    if (!SHELL_MARKS_READ)
-        return;
     type ("mkdir sub && cd sub\r");
     ck_wait_for ("[~/work/sub]");
 }
@@ -306,32 +303,11 @@ START_TEST (test_exit)
     ck_wait_for ("[Shell (exited)]");
     ck_shown ("|[ Process exited ]");
     key (XCTRL ('o'));
-    if (SHELL_MARKS_READ)
-        ck_wait_for ("[~/work]");
+    ck_wait_for ("[~/work]");
     ck_wait_for ("|$ ");
     ck_assert (!shown ("|hello "));
 }
 END_TEST
-
-/* --------------------------------------------------------------------------------------------- */
-
-/* --------------------------------------------------------------------------------------------- */
-
-/* the prompt of the terminal is written for readline: a bash built without it, as in the build
-   sandbox of nix, shows its \[ \] as they are */
-static gboolean
-bash_has_readline (void)
-{
-    const char *argv[] = { "bash", "-c", "type bind", NULL };
-    int status = 0;
-
-    if (!g_spawn_sync (NULL, (char **) argv, NULL,
-                       G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL
-                           | G_SPAWN_STDERR_TO_DEV_NULL,
-                       NULL, NULL, NULL, NULL, &status, NULL))
-        return FALSE;
-    return WIFEXITED (status) && WEXITSTATUS (status) == 0;
-}
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -359,7 +335,7 @@ main (void)
     // the same with bash, where there is one
     tc_bash = tcase_create ("Bash");
     tcase_add_checked_fixture (tc_bash, setup_bash, teardown);
-    if (bash != NULL && bash_has_readline ())
+    if (bash != NULL)
     {
         tcase_add_test (tc_bash, test_open);
         tcase_add_test (tc_bash, test_cd);

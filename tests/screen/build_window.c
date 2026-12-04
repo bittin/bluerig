@@ -103,7 +103,10 @@ setup_built (void)
     ck_assert (unlink (makefile) == 0);
     g_free (makefile);
     put ("meson.build", "project('t', 'c')\nexecutable('prog', 'main.c', 'util.c')\n");
-    command = g_strdup_printf ("cd '%s' && meson setup build > /dev/null 2>&1", top);
+    // what meson says, shown when the setup fails
+    command = g_strdup_printf ("cd '%s' && meson setup build > ../meson.log 2>&1 || "
+                               "{ cat ../meson.log >&2; false; }",
+                               top);
     ck_assert_int_eq (system (command), 0);
     g_free (command);
     edit_set_startup_option ("debug", top);
@@ -195,6 +198,18 @@ START_TEST (test_project_command)
     key (ALT ('B'));
     ck_wait_for ("Built.");
     ck_shown ("from the project");
+}
+END_TEST
+
+/* A command that closes its output before it ends: the end of the build still told, at once,
+   with no key pressed */
+START_TEST (test_output_closed_first)
+{
+    put (".bluerig/project.ini",
+         "[project]\nlanguage=c\ncommand=echo closing; exec >&- 2>&-; sleep 1; exit 3\n");
+    key (ALT ('B'));
+    ck_wait_for ("The build failed.");
+    ck_shown ("closing");
 }
 END_TEST
 
@@ -614,6 +629,7 @@ main (void)
     tcase_add_test (tc_core, test_next_error);
     tcase_add_test (tc_core, test_next_warning);
     tcase_add_test (tc_core, test_project_command);
+    tcase_add_test (tc_core, test_output_closed_first);
     tcase_add_test (tc_core, test_defaults);
     tcase_add_test (tc_core, test_output);
 
