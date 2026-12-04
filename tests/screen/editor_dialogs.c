@@ -141,13 +141,13 @@ START_TEST (test_macros)
     ck_assert (answered ());
     ck_text ("abab");
 
-    // Tab is taken by the dialog: the arrows go from the lists to the buttons
-    answer ("Macro Explorer", T_RIGHT T_RIGHT T_RIGHT T_RIGHT T_ENTER);
+    // a button by its hotkey; Tab goes from the lists to the buttons
+    answer ("Macro Explorer", "e");
     cmd (CK_MacroExplorer);
     ck_assert (answered ());
     ck_assert_ptr_nonnull (strstr (editor ()->filename, MC_MACRO_FILE));
 
-    answer ("Macro Explorer", T_RIGHT T_RIGHT T_RIGHT T_ENTER);
+    answer ("Macro Explorer", T_TAB T_TAB T_TAB T_ENTER);
     answer ("Delete macro", "\033y");
     answer ("Macro Explorer", T_ESC);
     cmd (CK_MacroExplorer);
