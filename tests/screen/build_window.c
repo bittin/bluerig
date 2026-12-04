@@ -317,7 +317,7 @@ START_TEST (test_service_profiles)
     GVariant *reply;
     const char **names;
 
-    ck_string (call ("info", args_of ("programs", NULL)), "system", "meson");
+    ck_string (call ("info", args_of (NULL)), "system", "meson");
     ck_string (call ("info", args_of (NULL)), "dir", dir);
     ck_string (call ("info", args_of (NULL)), "buildtype", "debug");
     ck_string (call ("info", args_of (NULL)), "profile", "Default");
