@@ -201,6 +201,18 @@ START_TEST (test_project_command)
 }
 END_TEST
 
+/* A command that closes its output before it ends: the end of the build still told, at once,
+   with no key pressed */
+START_TEST (test_output_closed_first)
+{
+    put (".bluerig/project.ini",
+         "[project]\nlanguage=c\ncommand=echo closing; exec >&- 2>&-; sleep 1; exit 3\n");
+    key (ALT ('B'));
+    ck_wait_for ("The build failed.");
+    ck_shown ("closing");
+}
+END_TEST
+
 /* A project of meson with no profile of the build: the command asked for, the one given run */
 START_TEST (test_meson_asks)
 {
@@ -617,6 +629,7 @@ main (void)
     tcase_add_test (tc_core, test_next_error);
     tcase_add_test (tc_core, test_next_warning);
     tcase_add_test (tc_core, test_project_command);
+    tcase_add_test (tc_core, test_output_closed_first);
     tcase_add_test (tc_core, test_defaults);
     tcase_add_test (tc_core, test_output);
 
