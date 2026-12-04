@@ -318,12 +318,13 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* Configuration: a box checked and OK keeps it; the dialog has it checked when it comes again */
+/* Configuration: it opens on its first field, two Tabs to the first box; a box checked and OK
+   keeps it; the dialog has it checked when it comes again */
 START_TEST (test_config)
 {
     open_main ();
     ctags_menu (M_END T_ENTER);
-    answer ("[ ] Case sensitive filter", T_TAB T_TAB T_TAB " " T_ENTER);
+    answer ("[ ] Case sensitive filter", T_TAB T_TAB " " T_ENTER);
     key (ALT ('z'));
     ck_assert (answered ());
     ctags_menu (M_END T_ENTER);

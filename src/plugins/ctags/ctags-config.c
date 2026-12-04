@@ -174,6 +174,8 @@ ctags_config_dialog (ctags_config_t *cfg)
     group_add_widget (GROUP (dlg), button_new (9, x_ok, B_ENTER, DEFPUSH_BUTTON, _ ("&OK"), NULL));
     group_add_widget (GROUP (dlg),
                       button_new (9, x_cancel, B_CANCEL, NORMAL_BUTTON, _ ("&Cancel"), NULL));
+    // the first field in focus, not the last widget added
+    widget_select (WIDGET (inp_cmd));
 
     if (dlg_run (dlg) != B_ENTER)
     {
