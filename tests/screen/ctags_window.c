@@ -68,7 +68,7 @@ open_main (void)
     int i;
 
     key (ALT ('T'));
-    key (KEY_DOWN);
+    tree_down_to ("main.c");
     key ('\n');
     ck_shown ("[main.c]");
     ck_assert (pump (indexed, 10));

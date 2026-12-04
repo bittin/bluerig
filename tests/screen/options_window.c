@@ -112,12 +112,41 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The keys to the row of spell in Manage Plugins and a space on it: the rows are Lua, when built,
+   then the editor plugins as they were registered, which differs with the build */
+static char *
+spell_keys (void)
+{
+    GString *keys = g_string_new (NULL);
+    const GSList *l;
+
+#ifdef ENABLE_LUA_PLUGIN
+    g_string_append (keys, T_DOWN);
+#endif
+    for (l = mc_editor_plugin_list (); l != NULL; l = g_slist_next (l))
+    {
+        const mc_editor_plugin_t *p = (const mc_editor_plugin_t *) l->data;
+
+        if (p->name == NULL)
+            continue;
+        if (strcmp (p->name, "spell") == 0)
+            break;
+        g_string_append (keys, T_DOWN);
+    }
+    ck_assert_ptr_nonnull (l);
+    g_string_append_c (keys, ' ');
+    return g_string_free (keys, FALSE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* Manage plugins: Space turns spell off, and plugins.ini keeps it; Space again on */
 START_TEST (test_plugins)
 {
     char *prefs;
+    char *to_spell = spell_keys ();
 
-    answer ("Manage Plugins", T_DOWN T_DOWN T_DOWN " ");
+    answer ("Manage Plugins", to_spell);
     answer ("| [ ] |editor  |spell ", "\033c");
     options ("p");
     prefs = config_file ("plugins.ini");
@@ -125,12 +154,13 @@ START_TEST (test_plugins)
     ck_assert_msg (strstr (prefs, "editor/spell") != NULL, "%s", prefs);
     g_free (prefs);
 
-    answer ("| [ ] |editor  |spell ", T_DOWN T_DOWN T_DOWN " ");
+    answer ("| [ ] |editor  |spell ", to_spell);
     answer ("| [x] |editor  |spell ", "\033c");
     options ("p");
     prefs = config_file ("plugins.ini");
     ck_assert_msg (prefs == NULL || strstr (prefs, "editor/spell") == NULL, "%s", prefs);
     g_free (prefs);
+    g_free (to_spell);
 }
 END_TEST
 

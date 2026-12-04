@@ -272,6 +272,34 @@ wait_text_shown (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The cursor of the tree of the project, on its first row, down to the file @name: the names are
+   in the order of the collation of the system, which differs from one system to another */
+static inline void
+tree_down_to (const char *name)
+{
+    char *needle = g_strdup_printf (" %s ", name);
+    int first, col, row;
+
+    ck_assert (screen_find ("-[~/", &first, &col));
+    for (row = first + 1; row < SCREEN_ROWS; row++)
+    {
+        char *text = screen_text (row, col, SCREEN_COLS - col);
+        const gboolean found = strstr (text, needle) != NULL;
+
+        g_free (text);
+        if (found)
+            break;
+    }
+    if (row == SCREEN_ROWS)
+        screen_dump ();
+    ck_assert_msg (row < SCREEN_ROWS, "not in the tree: %s", name);
+    for (row -= first + 1; row > 0; row--)
+        key (KEY_DOWN);
+    g_free (needle);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static inline void
 put (const char *rel, const char *text)
 {
@@ -307,8 +335,15 @@ editor_setup (const char *name)
     char *xdg;
 
     // the settings of the user are not those of the test
-    home = g_dir_make_tmp ("bluerig-screen-XXXXXX", NULL);
+    // in /tmp when there is one: the temporary directory of macOS has so long a name that a
+    // dialog with a path in it is cut at the left
+    xdg = g_build_filename (g_file_test ("/tmp", G_FILE_TEST_IS_DIR) ? "/tmp" : g_get_tmp_dir (),
+                            "bluerig-screen-XXXXXX", (char *) NULL);
+    ck_assert (g_mkdtemp (xdg) != NULL);
+    // the real path, as a shell says where it is: on macOS /tmp and /var are links to /private
+    home = realpath (xdg, NULL);
     ck_assert (home != NULL);
+    g_free (xdg);
     g_setenv ("HOME", home, TRUE);
     xdg = g_build_filename (home, ".config", (char *) NULL);
     g_setenv ("XDG_CONFIG_HOME", xdg, TRUE);
@@ -379,6 +414,10 @@ editor_teardown (void)
     if (dlg != NULL)
     {
         dlg_run_done (dlg);
+        // a screen not closed is still in the list of the screens, dlg_init () put it there:
+        // not the next test's
+        if (!widget_get_state (WIDGET (dlg), WST_CLOSED))
+            dialog_switch_remove (dlg);
         widget_destroy (WIDGET (dlg));
         dlg = NULL;
     }

@@ -104,6 +104,7 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+#ifdef HAVE_SLANG
 /* the mouse of a terminal like xterm: the old tracking for rxvt and Eterm and when asked for,
    that of the buttons else; none on cygwin; nothing for another terminal */
 static const struct
@@ -145,6 +146,7 @@ START_TEST (test_xterm_mouse)
     mc_global.tty.old_mouse = FALSE;
 }
 END_TEST
+#endif /* HAVE_SLANG */
 
 /* --------------------------------------------------------------------------------------------- */
 

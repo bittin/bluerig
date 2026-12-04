@@ -1226,14 +1226,18 @@ END_TEST
    other; a shorter one after the longer is refused */
 START_TEST (test_prefix_key)
 {
+    // codes of no key, past those of ncurses and under the modifiers: F18 and the like are
+    // others with ncurses and may be known already
+    const int key_a = 0x0e00, key_b = 0x0e01, key_c = 0x0e02;
+
     kitty_keyboard_active = FALSE;
-    ck_assert (define_sequence (KEY_F (18), "\033[98", MCKEY_NOACTION));
-    ck_assert (define_sequence (KEY_F (19), "\033[98z", MCKEY_NOACTION));
-    ck_assert (!define_sequence (KEY_F (17), "\033[9", MCKEY_NOACTION));
-    ck_assert_int_eq (decode ("\033[98"), KEY_F (18));
-    ck_assert_int_eq (decode ("\033[98z"), KEY_F (19));
+    ck_assert (define_sequence (key_a, "\033[98", MCKEY_NOACTION));
+    ck_assert (define_sequence (key_b, "\033[98z", MCKEY_NOACTION));
+    ck_assert (!define_sequence (key_c, "\033[9", MCKEY_NOACTION));
+    ck_assert_int_eq (decode ("\033[98"), key_a);
+    ck_assert_int_eq (decode ("\033[98z"), key_b);
     feed ("\033[98");
-    ck_assert_int_eq (get_key_code (0), KEY_F (18));
+    ck_assert_int_eq (get_key_code (0), key_a);
 }
 END_TEST
 

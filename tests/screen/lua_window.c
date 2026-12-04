@@ -51,19 +51,33 @@ text_of_editor (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* @from copied to @to, written by its owner alone, as Lua takes a directory of scripts */
+static void
+copy_secure (const char *from, const char *to)
+{
+    const char *cp[] = { "cp", "-r", from, to, NULL };
+    const char *chmod[] = { "chmod", "-R", "go-w", to, NULL };
+    int status = -1;
+
+    ck_assert (g_spawn_sync (NULL, (char **) cp, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL,
+                             &status, NULL));
+    ck_assert_int_eq (status, 0);
+    ck_assert (g_spawn_sync (NULL, (char **) chmod, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL,
+                             NULL, &status, NULL));
+    ck_assert_int_eq (status, 0);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* the packages of the test in the scripts of the user */
 static void
 packages (void)
 {
     char *dir = g_build_filename (home, ".local", "share", "bluerig", "lua", (char *) NULL);
     char *scripts = g_build_filename (dir, "scripts", (char *) NULL);
-    const char *argv[] = { "cp", "-r", TEST_LUA_FIXTURES_DIR, scripts, NULL };
-    int status = -1;
 
     ck_assert (g_mkdir_with_parents (dir, 0700) == 0);
-    ck_assert (g_spawn_sync (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL,
-                             NULL, &status, NULL));
-    ck_assert_int_eq (status, 0);
+    copy_secure (TEST_LUA_FIXTURES_DIR, scripts);
     g_free (scripts);
     g_free (dir);
 }
@@ -111,7 +125,15 @@ setup (void)
     GError *error = NULL;
 
     editor_setup ("text");
-    g_setenv ("MC_LUA_TEST_SYSTEM_SCRIPTS_DIR", TEST_LUA_SCRIPTS_DIR, TRUE);
+    {
+        // a copy of the scripts bluerig ships: Lua takes no directory others may write to, and a
+        // tree checked out in a container may be one
+        char *copy = g_build_filename (home, "shipped", (char *) NULL);
+
+        copy_secure (TEST_LUA_SCRIPTS_DIR, copy);
+        g_setenv ("MC_LUA_TEST_SYSTEM_SCRIPTS_DIR", copy, TRUE);
+        g_free (copy);
+    }
     g_setenv ("MC_LUA_TEST_SYSTEM_MODULES_DIR", TEST_LUA_MODULES_DIR, TRUE);
     packages ();
     {

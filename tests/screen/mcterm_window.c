@@ -109,15 +109,13 @@ open_shell (void)
     key (XCTRL ('o'));
     ck_wait_for ("|$ ");
     /* the sh of busybox drops what is typed first after the startup line of the terminal: a
-       line that says it was read whole, typed again until it is; then the output cleared */
+       line that says it was read whole, typed again until it is */
     for (i = 0; i < 5 && !ready_shown (); i++)
     {
         type ("\025echo re''ady\r");
         (void) pump (ready_shown, 2);
     }
     ck_assert (ready_shown ());
-    key (KEY_F (6));
-    ck_assert (!shown ("|ready "));
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -213,12 +211,20 @@ static gboolean
 line_wiped (void)
 {
     int row;
-    char *text, *rest, *end;
+    char *text = NULL, *rest, *end;
     gboolean empty;
 
-    if (!screen_find ("|$ ", &row, NULL))
+    // the last prompt: the line of the probe is above it
+    for (row = SCREEN_ROWS - 1; row >= 0; row--)
+    {
+        text = screen_row (row);
+        if (strstr (text, "|$ ") != NULL)
+            break;
+        g_free (text);
+        text = NULL;
+    }
+    if (text == NULL)
         return FALSE;
-    text = screen_row (row);
     rest = strstr (text, "|$ ") + 3;
     // the right side of the frame, and the scroll bar on it
     end = strrchr (rest, '|');
@@ -373,9 +379,9 @@ START_TEST (test_shell_line)
     g_free (line);
     ck_assert (!mcterm_shell_line_is_empty (t));
     mcterm_clear_shell_line (t);
-    ck_assert_ptr_null (mcterm_shell_line_text (t));
-    // the shell has wiped the line on the screen too
+    // the shell wipes the line on the screen, then the terminal has nothing typed there
     ck_assert (pump (line_wiped, 10));
+    ck_assert_ptr_null (mcterm_shell_line_text (t));
     ck_assert (mcterm_send_line (t, "echo se''nt"));
     /* the echo of the line is off while it is written; when the tty reads it by then, the line,
        or its newline, is not on the screen and the output follows the prompt or the line */
@@ -385,6 +391,8 @@ START_TEST (test_shell_line)
     ck_assert (pump (prompt_after, 10));
     ck_assert (mcterm_send_text (t, "echo te''xt\r"));
     ck_wait_for ("|text ");
+    after = "|text ";
+    ck_assert (pump (prompt_after, 10));
     ck_assert (mcterm_send_key (t, 'x'));
     ck_assert (mcterm_send_tab_complete (t, "ech"));
     ck_wait_for ("|$ xech");

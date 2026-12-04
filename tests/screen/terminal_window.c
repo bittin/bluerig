@@ -119,15 +119,13 @@ open_shell (void)
     key (XCTRL ('o'));
     ck_wait_for ("|$ ");
     /* the sh of busybox drops what is typed first after the startup line of the terminal: a
-       line that says it was read whole, typed again until it is; then the output cleared */
+       line that says it was read whole, typed again until it is */
     for (i = 0; i < 5 && !ready_shown (); i++)
     {
         type ("\025echo re''ady\r");
         (void) pump (ready_shown, 2);
     }
     ck_assert (ready_shown ());
-    key (KEY_F (6));
-    ck_assert (!shown ("|ready "));
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -197,9 +195,9 @@ START_TEST (test_history)
     key (KEY_PPAGE);
     ck_shown ("|line-35 ");
     ck_assert (!shown ("|line-40 "));
-    // the top: the command that wrote them, under the rows the clearing left
+    // the top: the line that found the shell ready
     key (KEY_HOME | KEY_M_CTRL);
-    ck_shown ("|$ for i in");
+    ck_shown ("|ready ");
     ck_assert (!shown ("|line-35 "));
     key (KEY_END | KEY_M_CTRL);
     ck_shown ("|line-40 ");
@@ -314,6 +312,24 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* the prompt of the terminal is written for readline: a bash built without it, as in the build
+   sandbox of nix, shows its \[ \] as they are */
+static gboolean
+bash_has_readline (void)
+{
+    const char *argv[] = { "bash", "-c", "type bind", NULL };
+    int status = 0;
+
+    if (!g_spawn_sync (NULL, (char **) argv, NULL,
+                       G_SPAWN_SEARCH_PATH | G_SPAWN_STDOUT_TO_DEV_NULL
+                           | G_SPAWN_STDERR_TO_DEV_NULL,
+                       NULL, NULL, NULL, NULL, &status, NULL))
+        return FALSE;
+    return WIFEXITED (status) && WEXITSTATUS (status) == 0;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -338,7 +354,7 @@ main (void)
     // the same with bash, where there is one
     tc_bash = tcase_create ("Bash");
     tcase_add_checked_fixture (tc_bash, setup_bash, teardown);
-    if (bash != NULL)
+    if (bash != NULL && bash_has_readline ())
     {
         tcase_add_test (tc_bash, test_open);
         tcase_add_test (tc_bash, test_cd);

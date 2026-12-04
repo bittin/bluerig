@@ -87,16 +87,6 @@ teardown (void)
 /*** tests ***************************************************************************************/
 /* --------------------------------------------------------------------------------------------- */
 
-/* The cursor of the tree down @n rows */
-static void
-down (int n)
-{
-    for (; n > 0; n--)
-        key (KEY_DOWN);
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
 /* bluerig -D: the tree of the project at the right, the directories first, the lines of each file
    beside it */
 START_TEST (test_open)
@@ -132,7 +122,7 @@ END_TEST
 /* Enter on a file opens it in the editor; its functions show under it in the tree */
 START_TEST (test_open_file)
 {
-    down (2);
+    tree_down_to ("main.c");
     key ('\n');
     ck_shown ("[main.c]");
     ck_shown ("return twice (2);");
@@ -147,7 +137,7 @@ END_TEST
 /* Alt-A from a source to its header; a file without one says so */
 START_TEST (test_alternate)
 {
-    down (3);
+    tree_down_to ("util.c");
     key ('\n');
     ck_shown ("[util.c]");
     key (ALT ('A'));
@@ -162,7 +152,7 @@ END_TEST
 
 START_TEST (test_alternate_none)
 {
-    down (2);
+    tree_down_to ("main.c");
     key ('\n');
     screen_type (T_ENTER);
     key (ALT ('A'));
@@ -188,7 +178,7 @@ END_TEST
 /* Ctrl-E: the files opened last, the current one first, the one before it next */
 START_TEST (test_recent)
 {
-    down (2);
+    tree_down_to ("main.c");
     key ('\n');
     screen_type ("utilh" T_ENTER);
     key (ALT ('P'));
@@ -229,7 +219,7 @@ END_TEST
    file opened has the keys */
 START_TEST (test_outline)
 {
-    down (3);
+    tree_down_to ("util.c");
     key ('\n');
     ck_shown ("twice ()");
     key (ALT ('T'));

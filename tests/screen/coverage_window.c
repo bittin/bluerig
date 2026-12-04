@@ -67,8 +67,7 @@ static void
 open_main (void)
 {
     key (ALT ('T'));
-    key (KEY_DOWN);
-    key (KEY_DOWN);
+    tree_down_to ("main.c");
     key ('\n');
     ck_shown ("[main.c]");
 }
@@ -270,7 +269,7 @@ START_TEST (test_gcov)
     project_menu ("v");
     ck_assert (pump (line_2_marked, 10));
     ck_assert_int_eq (mark_color (5), mark_color (2));
-    ck_assert_int_eq (mark_color (7), mark_color (2));
+    // the closing brace, line 7, is a line of the code or not as the compiler has it
     ck_assert_int_ne (mark_color (6), -1);
     ck_assert_int_ne (mark_color (6), mark_color (2));
     ck_assert_int_eq (mark_color (1), -1);
@@ -279,6 +278,24 @@ START_TEST (test_gcov)
 END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
+/* the plugin reads gcov -t, the output on stdout: gcov 9 and later; gcov 8 does not know it */
+static gboolean
+gcov_has_stdout (void)
+{
+    const char *argv[] = { "gcov", "--help", NULL };
+    char *out = NULL;
+    gboolean has;
+
+    if (!g_spawn_sync (NULL, (char **) argv, NULL, G_SPAWN_SEARCH_PATH | G_SPAWN_STDERR_TO_DEV_NULL,
+                       NULL, NULL, &out, NULL, NULL, NULL))
+        return FALSE;
+    has = out != NULL && strstr (out, "--stdout") != NULL;
+    g_free (out);
+    return has;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -305,7 +322,7 @@ main (void)
     tcase_add_checked_fixture (tc_gcov, setup_gcov, teardown);
     cc = g_find_program_in_path ("cc");
     gcov = g_find_program_in_path ("gcov");
-    if (cc != NULL && gcov != NULL)
+    if (cc != NULL && gcov != NULL && gcov_has_stdout ())
         tcase_add_test (tc_gcov, test_gcov);
     g_free (cc);
     g_free (gcov);

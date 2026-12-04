@@ -96,6 +96,9 @@ setup (void)
 {
     editor_setup ("repo");
     g_setenv ("GIT_CONFIG_NOSYSTEM", "1", TRUE);
+    // a merge opens no editor, though the terminal of the test be one
+    g_setenv ("GIT_EDITOR", "true", TRUE);
+    g_setenv ("GIT_MERGE_AUTOEDIT", "no", TRUE);
     g_setenv ("GIT_AUTHOR_NAME", "Test", TRUE);
     g_setenv ("GIT_AUTHOR_EMAIL", "test@example.org", TRUE);
     g_setenv ("GIT_COMMITTER_NAME", "Test", TRUE);
@@ -319,7 +322,7 @@ START_TEST (test_graph)
     commit ("s.txt", "s\n", "on side");
     git ("switch -q master");
     commit ("m.txt", "m\n", "on master");
-    git ("merge -q --no-ff -m merged side");
+    git ("merge -q --no-ff --no-edit -m merged side");
     key (KEY_F (5));
     key ('3');
     ck_shown ("merged");
