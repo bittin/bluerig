@@ -441,7 +441,11 @@ mcterm_shell_setup (shell_type_t shell_type)
             " printf '\\033]7;file://%s" MC_OSC7_TOK "\\007' \"$(__mc_pe \"$PWD\")\";"
             " printf '\\033]133;A;" MC_MARK_TOK "\\007'; };"
             " __mc_b(){ printf '\\033]133;B;" MC_MARK_TOK "\\007'; };"
-            " PS1='$(__mc_a $?)'\"$PS1\"'$(__mc_b)';"
+            /* a sh that is bash, /bin/sh of macOS, counts the marks as seen without \[ \]:
+             * it wraps the long prompt, and a CR lands in the middle of a token */
+            " if type bind >/dev/null 2>&1; then __mc_o='\\[' __mc_c='\\]';"
+            " else __mc_o= __mc_c=; fi;"
+            " PS1=\"$__mc_o\"'$(__mc_a $?)'\"$__mc_c$PS1$__mc_o\"'$(__mc_b)'\"$__mc_c\";"
             " printf "
             "'\\033]7;file://__mc_sync__/" MC_OSC7_TOK "\\007'\r";
 
