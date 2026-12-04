@@ -2510,6 +2510,14 @@ edit_translate_key (WEdit *edit, long x_key, int *cmd, int *ch)
             int res;
 
             res = str_is_valid_char (edit->charbuf, edit->charpoint);
+            // the bytes before make no character with this one: it starts one of its own
+            if (res < 0 && res != -2 && edit->charpoint > 1)
+            {
+                edit->charbuf[0] = (char) x_key;
+                edit->charbuf[1] = '\0';
+                edit->charpoint = 1;
+                res = str_is_valid_char (edit->charbuf, edit->charpoint);
+            }
             if (res < 0 && res != -2)
             {
                 edit->charpoint = 0;  // broken multibyte char, skip
