@@ -864,7 +864,6 @@ edit_macro_explorer_cmd (WEdit *edit)
     dlg->help_file = MCEDIT_HELP_FILE;
     g = GROUP (dlg);
     dlg->data.p = &state;
-    widget_want_tab (WIDGET (dlg), TRUE);
 
     y = 2;
 
@@ -880,10 +879,10 @@ edit_macro_explorer_cmd (WEdit *edit)
 
     group_add_widget (g, hline_new (y++, -1, -1));
 
-    state.run = button_new (y, 0, B_ENTER, DEFPUSH_BUTTON, _ ("Run"), NULL);
-    state.del = button_new (y, 0, B_USER, NORMAL_BUTTON, _ ("Delete"), mexpl_delete_cb);
-    state.edit_file = button_new (y, 0, B_EDIT_MACRO, NORMAL_BUTTON, _ ("Edit file"), NULL);
-    close_button = button_new (y, 0, B_CANCEL, NORMAL_BUTTON, _ ("Close"), NULL);
+    state.run = button_new (y, 0, B_ENTER, DEFPUSH_BUTTON, _ ("&Run"), NULL);
+    state.del = button_new (y, 0, B_USER, NORMAL_BUTTON, _ ("&Delete"), mexpl_delete_cb);
+    state.edit_file = button_new (y, 0, B_EDIT_MACRO, NORMAL_BUTTON, _ ("&Edit file"), NULL);
+    close_button = button_new (y, 0, B_CANCEL, NORMAL_BUTTON, _ ("&Close"), NULL);
 
     buttons_width = button_get_width (state.run) + button_get_width (state.del)
         + button_get_width (state.edit_file) + button_get_width (close_button) + 6;

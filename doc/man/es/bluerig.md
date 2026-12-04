@@ -210,6 +210,7 @@ pasa de una ventana abierta a otra. Las ventanas se pueden mover y cambiar de ta
 | {{key:Mark|F3}} | Empezar o terminar de marcar un bloque |
 | {{key:MarkColumn|F13}} | Empezar un bloque de columnas |
 | {{key:MarkAll|Ctrl-a}} | Marcar todo el texto |
+| {{key:Unmark|Alt-m}} | Desmarcar el bloque |
 | {{key:Copy|F5}} | Copiar el bloque al cursor |
 | {{key:Move|F6}} | Mover el bloque al cursor |
 | {{key:Remove|F8}} | Borrar el bloque |

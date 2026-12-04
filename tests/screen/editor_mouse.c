@@ -346,11 +346,12 @@ START_TEST (test_multibyte_keys)
     // a byte of a start, then no byte to follow it
     type ("\xd0"
           "a");
-    // the editor now: the byte of the start kept, the one that broke it dropped
-    ck_assert_int_eq (e->buffer.size, 3);
+    // the byte of the start kept, the key that broke it typed too
+    ck_assert_int_eq (e->buffer.size, 4);
+    ck_assert_int_eq (edit_buffer_get_byte (&e->buffer, 3), 'a');
     // NEL: no character to show
     type ("\xc2\x85");
-    ck_assert_int_eq (e->buffer.size, 4);
+    ck_assert_int_eq (e->buffer.size, 5);
 }
 END_TEST
 

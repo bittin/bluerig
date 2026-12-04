@@ -324,6 +324,10 @@ Oszlopblokk kezdete
 Az egész szöveg kijelölése
 
 .TP
+\fBAlt\-m\fP
+A blokk kijelölésének megszüntetése
+
+.TP
 \fBF5\fP
 A blokk másolása a kurzorhoz
 

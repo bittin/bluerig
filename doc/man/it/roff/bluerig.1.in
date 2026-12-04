@@ -324,6 +324,10 @@ Inizia un blocco a colonne
 Seleziona tutto il testo
 
 .TP
+\fBAlt\-m\fP
+Deseleziona il blocco
+
+.TP
 \fBF5\fP
 Copia il blocco al cursore
 

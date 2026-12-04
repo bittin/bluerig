@@ -322,6 +322,7 @@ static const global_keymap_ini_t default_editor_keymap[] = {
     { "BookmarkPrev", "alt-i" },
     { "MacroStartStopRecord", "ctrl-r" },
     { "MarkAll", "ctrl-a" },
+    { "Unmark", "alt-m" },
     { "ShowNumbers", "alt-n" },
     { "ShowTabTws", "alt-underline" },
     { "SyntaxOnOff", "ctrl-s" },

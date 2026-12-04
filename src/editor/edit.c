@@ -2431,13 +2431,11 @@ edit_insert_file (WEdit *edit, const char *filename_path)
         if (f != NULL)
         {
             edit_insert_stream (edit, f);
+            ins_len = edit->buffer.curs1 - current;
 
             // Place cursor at the end of text selection
             if (!edit_options.cursor_after_inserted_block)
-            {
-                ins_len = edit->buffer.curs1 - current;
                 edit_cursor_move (edit, -ins_len);
-            }
             if (pclose (f) > 0)
             {
                 message (D_ERROR, MSG_ERROR, _ ("Error reading from pipe: %s"), p);
@@ -2541,12 +2539,11 @@ edit_insert_file (WEdit *edit, const char *filename_path)
                 edit->column_highlight = 0;
             }
 
+            ins_len = edit->buffer.curs1 - current;
+
             // Place cursor at the end of text selection
             if (!edit_options.cursor_after_inserted_block)
-            {
-                ins_len = edit->buffer.curs1 - current;
                 edit_cursor_move (edit, -ins_len);
-            }
         }
 
         if (block != NULL)
