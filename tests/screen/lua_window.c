@@ -333,6 +333,33 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* F11 is the user menu, no script takes it; Base64 is in the menu Format */
+START_TEST (test_shipped_f11)
+{
+    char *path = g_build_filename (home, ".config", "bluerig", "menu", (char *) NULL);
+    int i;
+
+    ck_assert (g_file_set_contents (path, "a   A line of the menu\n    true\n", -1, NULL));
+    g_free (path);
+    answer ("A line of the menu", T_F10);
+    key (KEY_F (11));
+    ck_assert (answered ());
+
+    key (KEY_F (9));
+    key (KEY_DOWN);
+    for (i = 0; i < 12 && !shown ("Base64..."); i++)
+        key (KEY_RIGHT);
+    ck_shown ("Base64...");
+    answer ("Select Base64 text first.", T_ENTER);
+    for (i = 0; i < 5; i++)
+        key (KEY_DOWN);
+    key ('\n');
+    ck_assert (answered ());
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* the lines selected, sorted */
 START_TEST (test_sort)
 {
@@ -484,6 +511,7 @@ main (void)
     tcase_add_test (tc_core, test_screen);
     tcase_add_test (tc_core, test_shipped);
     tcase_add_test (tc_core, test_shipped_keys);
+    tcase_add_test (tc_core, test_shipped_f11);
     tcase_add_test (tc_core, test_sort);
 
     return mctest_run_all (tc_core);
