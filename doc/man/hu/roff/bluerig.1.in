@@ -54,6 +54,11 @@ A projekt megnyitása hibakeresési módban. Megjelenik a projekt fája és a
 hibakereső panelje. A Project, a Build és a Debugger bővítmény kell hozzá.
 
 .TP
+\fI\-R könyvtár, \-\-rest=könyvtár\fP
+Megnyitja a REST klienst a könyvtár és első szintű alkönyvtárai \fI\&.http\fP
+fájljaival. A REST client és a HTTP bővítmény kell hozzá.
+
+.TP
 \fI\-G könyvtár, \-\-git=könyvtár\fP
 Az adott könyvtár Git ablakának megnyitása. Az ablak bezárása kilép a
 bluerigből. Utána az alábbi kapcsolók egyike állhat. \fI\-\-git\fP nélkül a

@@ -46,6 +46,10 @@ Serve il plugin Query.
 : Apre il progetto in modalità debug. Mostra l'albero del progetto e il
 pannello del debugger. Servono i plugin Project, Build e Debugger.
 
+*-R directory, --rest=directory*
+: Apre il client REST sui file *.http* di quella directory e delle sue
+sottodirectory di primo livello. Richiede i plugin REST client e HTTP.
+
 *-G directory, --git=directory*
 : Apre la finestra Git per quella directory. Chiudere la finestra termina
 bluerig. Si può combinare con una delle opzioni seguenti. Senza *--git*

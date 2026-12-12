@@ -46,6 +46,10 @@ It needs the Query plugin.
 : Open the project in debug mode. It shows the project tree and the
 debugger panel. It needs the Project, Build and Debugger plugins.
 
+*-R directory, --rest=directory*
+: Open the REST client on the *.http* files of that directory and of its
+subdirectories one level down. It needs the REST client and HTTP plugins.
+
 *-G directory, --git=directory*
 : Open the Git window for that directory. Closing the window ends
 bluerig. One of the options below can follow it. Without *--git* the

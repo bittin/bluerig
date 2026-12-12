@@ -54,6 +54,11 @@ Open the project in debug mode. It shows the project tree and the
 debugger panel. It needs the Project, Build and Debugger plugins.
 
 .TP
+\fI\-R directory, \-\-rest=directory\fP
+Open the REST client on the \fI\&.http\fP files of that directory and of its
+subdirectories one level down. It needs the REST client and HTTP plugins.
+
+.TP
 \fI\-G directory, \-\-git=directory\fP
 Open the Git window for that directory. Closing the window ends
 bluerig. One of the options below can follow it. Without \fI\-\-git\fP the
