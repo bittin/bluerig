@@ -277,8 +277,12 @@ end
 mc.macro {
     id = "decode-selection",
     area = "editor",
-    key = "F11",
     description = "Encode or decode Base64 selection",
+    menu = {
+        path = "Format",
+        label = "Base64...",
+        position = 60,
+    },
     action = function(ev)
         local selected, selection_error = ev.editor:selected_text()
 

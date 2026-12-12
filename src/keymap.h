@@ -49,6 +49,8 @@ const global_keymap_t *keymap_section_map (const char *section);
 void keymap_command_label (const char *action, const char *label);
 /* The key a menu shows for a command of a plugin, newly allocated; NULL when it has none */
 char *keymap_menu_shortcut (const char *section, const char *action);
+/* The actions of a section by their number, those with no key among them; NULL after the last */
+const char *keymap_section_action (const char *section, guint index);
 gboolean keymap_plugin_section (guint index, const char **section, const char **title);
 
 /*** inline functions ****************************************************************************/

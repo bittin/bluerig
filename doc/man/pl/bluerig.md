@@ -700,7 +700,8 @@ listy grup. Działania ze zmienionymi przypisaniami są oznaczone \*.
 : Dodaje działaniu kolejny klawisz.
 
 **F8, Del**
-: Usuwa klawisz.
+: Usuwa klawisz. Działanie bez klawiszy zapisywane jest jako
+*Działanie =*; aby przywrócić klawisze domyślne, usuń ten wiersz z pliku.
 
 **Zapisz**
 : Zapisuje zmiany do

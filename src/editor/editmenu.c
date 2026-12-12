@@ -89,6 +89,20 @@ static int menu_idx_plugins = 5;
 static int menu_idx_options = 6;
 static GPtrArray *runtime_menu_actions = NULL;
 
+/* The commands of the keymap that are scripts of Lua, the scripts bluerig ships: the key is the
+   command's, the script has none of its own, which the keymap could not take from it */
+static const struct
+{
+    long command;
+    const char *action_id;  // the package and its macro
+} edit_runtime_commands[] = {
+    { CK_Date, "insert-datetime:insert-datetime" },
+    { CK_ParagraphFormat, "format-paragraph:format-paragraph" },
+    { CK_Sort, "sort-selection:sort-selection" },
+    { CK_ExternalCommand, "insert-command-output:insert-command-output" },
+    { CK_InsertLiteral, "insert-literal:insert-literal" },
+};
+
 static GList *create_plugin_menu_entries (const char *menu_name);
 static GList *edit_menu_trim_separators (GList *entries);
 
@@ -180,6 +194,22 @@ edit_runtime_menu_reload (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The index in edit_runtime_commands of @command, or of @action_id when it is given; their number
+   when there is none */
+static size_t
+edit_runtime_command_find (long command, const char *action_id)
+{
+    size_t i;
+
+    for (i = 0; i < G_N_ELEMENTS (edit_runtime_commands); i++)
+        if (action_id != NULL ? strcmp (edit_runtime_commands[i].action_id, action_id) == 0
+                              : edit_runtime_commands[i].command == command)
+            break;
+    return i;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static GList *
 create_runtime_menu_entries (const char *menu_path)
 {
@@ -198,6 +228,19 @@ create_runtime_menu_entries (const char *menu_path)
         entry = menu_entry_new (action->label, MC_EDITOR_RUNTIME_ACTION_BASE + (long) i);
         if (action->shortcut != NULL)
             menu_entry_set_shortcut (entry, action->shortcut);
+        else
+        {
+            // a script with a command in the keymap: the key is that of the command
+            const size_t c = edit_runtime_command_find (CK_IgnoreKey, action->id);
+
+            if (c < G_N_ELEMENTS (edit_runtime_commands))
+            {
+                char *shortcut = edit_get_shortcut (edit_runtime_commands[c].command);
+
+                menu_entry_set_shortcut (entry, shortcut);
+                g_free (shortcut);
+            }
+        }
         entries = g_list_prepend (entries, entry);
     }
 
@@ -843,6 +886,18 @@ edit_runtime_invoke_action (const char *action_id)
         return TRUE;
     message (D_ERROR, _ ("Lua action"), "%s", error != NULL ? error : _ ("Action failed"));
     return FALSE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Run the script of a command of the keymap */
+gboolean
+edit_runtime_invoke_command (long command)
+{
+    const size_t i = edit_runtime_command_find (command, NULL);
+
+    return i < G_N_ELEMENTS (edit_runtime_commands)
+        && edit_runtime_invoke_action (edit_runtime_commands[i].action_id);
 }
 
 /* --------------------------------------------------------------------------------------------- */

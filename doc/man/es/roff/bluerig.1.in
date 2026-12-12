@@ -1273,7 +1273,9 @@ Añadir otra tecla a la acción.
 
 .TP
 \fBF8, Del\fP
-Quitar la tecla.
+Quitar la tecla. Una acción que queda sin teclas se guarda como
+\fIAcción =\fP; borre esa línea del archivo para recuperar sus teclas
+predeterminadas.
 
 .TP
 \fBGuardar\fP

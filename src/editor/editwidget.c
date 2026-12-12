@@ -2247,7 +2247,8 @@ edit_help (const WDialog *h)
 
 /* --------------------------------------------------------------------------------------------- */
 
-static char *
+/* The key of @command in the keymap of the editor, newly allocated; NULL when it has none */
+char *
 edit_get_shortcut (long command)
 {
     const char *ext_map;

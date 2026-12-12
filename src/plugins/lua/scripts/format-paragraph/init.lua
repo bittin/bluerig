@@ -155,7 +155,6 @@ end
 mc.macro {
     id = "format-paragraph",
     area = "editor",
-    key = "Alt-p",
     description = "Format paragraph",
     menu = {
         path = "Format",

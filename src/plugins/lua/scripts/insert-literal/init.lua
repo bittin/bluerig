@@ -25,7 +25,6 @@ end
 mc.macro {
     id = "insert-literal",
     area = "editor",
-    key = "Ctrl-q",
     description = "Insert a literal character or Unicode code point",
     menu = {
         path = "Format",

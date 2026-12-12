@@ -1261,7 +1261,8 @@ Dodaje działaniu kolejny klawisz.
 
 .TP
 \fBF8, Del\fP
-Usuwa klawisz.
+Usuwa klawisz. Działanie bez klawiszy zapisywane jest jako
+\fIDziałanie =\fP; aby przywrócić klawisze domyślne, usuń ten wiersz z pliku.
 
 .TP
 \fBZapisz\fP

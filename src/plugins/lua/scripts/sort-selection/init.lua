@@ -9,7 +9,6 @@ end
 mc.macro {
     id = "sort-selection",
     area = "editor",
-    key = "Alt-t",
     description = "Sort selected lines",
     menu = {
         path = "Format",

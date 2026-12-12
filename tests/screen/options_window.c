@@ -26,7 +26,8 @@
 
 #include "tests/screen/editor.h"
 
-#include "src/setup.h"  // CONFIG_APP_SECTION
+#include "src/keymap.h"  // editor_map
+#include "src/setup.h"   // CONFIG_APP_SECTION
 
 static void
 setup (void)
@@ -45,6 +46,7 @@ teardown (void)
 #define T_F5  "\033[15~"
 #define T_F4  "\033OS"
 #define T_UP  "\033OA"
+#define T_DEL "\033[3~"
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -84,7 +86,7 @@ START_TEST (test_bindings)
     char *keymap;
 
     // the capture reads the terminal itself: the key typed with the Enter that starts it
-    answer ("Key bindings", T_ENTER T_F12);
+    answer ("Key bindings", T_DOWN T_ENTER T_F12);
     answer ("f12 is already bound to Save as", T_ENTER);
     answer ("| *BackSpace      |f12 ", "\033s");
     answer ("Key bindings", "\033c");
@@ -102,11 +104,143 @@ END_TEST
 /* Key bindings: the key bound elsewhere refused, nothing saved */
 START_TEST (test_bindings_refused)
 {
-    answer ("Key bindings", T_ENTER T_F12);
+    answer ("Key bindings", T_DOWN T_ENTER T_F12);
     answer ("f12 is already bound to Save as", "\t" T_ENTER);
     answer ("| BackSpace       |Backspace ", "\033c");
     options ("b");
     ck_assert_ptr_null (config_file ("keymap.ini"));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The keys to the row of @action in the first table of Key bindings, then @keys: the rows are by
+   the names of the actions, a row for each key of one */
+static char *
+binding_keys (const char *action, const char *keys)
+{
+    GPtrArray *seen = g_ptr_array_new ();
+    GString *all = g_string_new (NULL);
+    const char *name;
+    guint i;
+    size_t k;
+
+    for (k = 0; editor_map[k].key != 0; k++)
+    {
+        name = keybind_lookup_actionname (editor_map[k].command);
+        if (name != NULL)
+        {
+            if (g_ascii_strcasecmp (name, action) < 0)
+                g_string_append (all, T_DOWN);
+            g_ptr_array_add (seen, (gpointer) name);
+        }
+    }
+    for (i = 0; (name = keymap_section_action ("editor", i)) != NULL; i++)
+        if (!g_ptr_array_find_with_equal_func (seen, name, g_str_equal, NULL)
+            && g_ascii_strcasecmp (name, action) < 0)
+            g_string_append (all, T_DOWN);
+    g_ptr_array_free (seen, TRUE);
+    g_string_append (all, keys);
+    return g_string_free (all, FALSE);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Key bindings: Ctrl-X, which two actions have by default, given to Cut: both lose it, one of them
+   its only key, and Ctrl-X cuts */
+START_TEST (test_bindings_taken)
+{
+    char *keys = binding_keys ("Cut", T_ENTER "\030");
+    char *keymap;
+
+    ck_assert_int_eq (keybind_lookup_keymap_command (editor_map, XCTRL ('x')), CK_WordRight);
+    answer ("Key bindings", keys);
+    answer ("already bound to Extended key prefix, Word right", T_ENTER);
+    answer ("*Cut", "\033s");
+    answer ("Key bindings", "\033c");
+    options ("b");
+    g_free (keys);
+
+    keymap = config_file ("keymap.ini");
+    ck_assert_ptr_nonnull (keymap);
+    ck_assert_msg (strstr (keymap, "ExtendedKeyMap=\n") != NULL, "%s", keymap);
+    g_free (keymap);
+    ck_assert_int_eq (keybind_lookup_keymap_command (editor_map, XCTRL ('x')), CK_Cut);
+    ck_assert_ptr_null (keybind_lookup_keymap_shortcut (editor_map, CK_ExtendedKeyMap));
+
+    type ("taken");
+    ck_shown ("taken");
+    key (KEY_M_SHIFT | KEY_HOME);
+    key (XCTRL ('x'));
+    ck_assert (!shown ("taken"));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Key bindings: the only key of an action deleted: it does not come back, and the action stays in
+   the table */
+START_TEST (test_bindings_deleted)
+{
+    char *keys = binding_keys ("DeleteLine", T_DEL "\033s");
+
+    ck_assert_ptr_nonnull (keybind_lookup_keymap_shortcut (editor_map, CK_DeleteLine));
+    answer ("Key bindings", keys);
+    answer ("*DeleteLine", "\033c");
+    options ("b");
+    g_free (keys);
+    ck_assert_ptr_null (keybind_lookup_keymap_shortcut (editor_map, CK_DeleteLine));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Key bindings: an action with no key is in the table, and takes one */
+START_TEST (test_bindings_unbound)
+{
+    char *keys = binding_keys ("Date", T_ENTER T_F12);
+
+    answer ("Key bindings", keys);
+    answer ("f12 is already bound to Save as", T_ENTER);
+    answer ("*Date", "\033s");
+    answer ("Key bindings", "\033c");
+    options ("b");
+    g_free (keys);
+    ck_assert_int_eq (keybind_lookup_keymap_command (editor_map, KEY_F (12)), CK_Date);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* "Action =" in the keymap of the user takes the default keys of a command of a plugin away too;
+   one not named keeps its own */
+START_TEST (test_bindings_plugin_empty)
+{
+    static const keymap_command_t commands[] = {
+        { "TestOptionsGo", "Go", "f5; ctrl-t" },
+        { "TestOptionsStop", "Stop", "f6" },
+        { NULL, NULL, NULL },
+    };
+    char *path = g_build_filename (home, ".config", "bluerig", "keymap.ini", (char *) NULL);
+    const global_keymap_t *map;
+
+    keymap_register_section ("testoptions", "&Test", commands);
+    map = keymap_section_map ("testoptions");
+    ck_assert_int_eq (keybind_lookup_keymap_command (map, XCTRL ('t')),
+                      keybind_lookup_action ("TestOptionsGo"));
+
+    ck_assert (g_file_set_contents (path, "[testoptions]\nTestOptionsGo=\n", -1, NULL));
+    g_free (path);
+    keymap_save_old_maps ();
+    keymap_free ();
+    keymap_load (TRUE);
+    keymap_refresh_widgets ();
+
+    map = keymap_section_map ("testoptions");
+    ck_assert_int_eq (keybind_lookup_keymap_command (map, KEY_F (5)), CK_IgnoreKey);
+    ck_assert_int_eq (keybind_lookup_keymap_command (map, XCTRL ('t')), CK_IgnoreKey);
+    ck_assert_int_eq (keybind_lookup_keymap_command (map, KEY_F (6)),
+                      keybind_lookup_action ("TestOptionsStop"));
 }
 END_TEST
 
@@ -245,6 +379,10 @@ main (void)
     tcase_add_checked_fixture (tc_core, setup, teardown);
     tcase_add_test (tc_core, test_bindings);
     tcase_add_test (tc_core, test_bindings_refused);
+    tcase_add_test (tc_core, test_bindings_taken);
+    tcase_add_test (tc_core, test_bindings_deleted);
+    tcase_add_test (tc_core, test_bindings_unbound);
+    tcase_add_test (tc_core, test_bindings_plugin_empty);
     tcase_add_test (tc_core, test_plugins);
     tcase_add_test (tc_core, test_plugins_no_settings);
     tcase_add_test (tc_core, test_learn);

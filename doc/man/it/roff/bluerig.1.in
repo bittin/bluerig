@@ -1275,7 +1275,8 @@ Aggiunge un altro tasto all'azione.
 
 .TP
 \fBF8, Del\fP
-Toglie il tasto.
+Toglie il tasto. Un'azione rimasta senza tasti è salvata come
+\fIAzione =\fP; per riavere i tasti predefiniti cancellare quella riga del file.
 
 .TP
 \fBSalva\fP
