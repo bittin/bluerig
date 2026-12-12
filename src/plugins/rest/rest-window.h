@@ -67,6 +67,10 @@ typedef enum
     REST_EVENT_CURL       // a command of curl pasted in the URL: rw->pasted
 } rest_event_t;
 
+/* The help of the REST client: its file and its node */
+#define REST_HELP_FILE "rest.md"
+#define REST_HELP_NODE "[REST client]"
+
 /* The fields of several lines of a request, those F4 gives to the editor */
 #define REST_AREA_COUNT (REST_SCRIPT_COUNT + 3)
 
@@ -160,6 +164,9 @@ struct rest_window_t
 
 /* The callback of a page: its background, then what a group does */
 cb_ret_t rest_page_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data);
+
+/* F1 in a window of the REST client: its help, not that of the editor */
+void rest_help (void);
 
 /* The clipboard as it is, its lines and all; NULL for none */
 char *rest_clipboard_text (void);
