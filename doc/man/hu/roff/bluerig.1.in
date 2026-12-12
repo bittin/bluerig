@@ -1279,7 +1279,9 @@ A művelet billentyűjének cseréje: nyomja le a hozzárendelendő billentyűt.
 
 .TP
 \fBF8, Del\fP
-A billentyű eltávolítása.
+A billentyű eltávolítása. A billentyű nélkül maradt művelet a
+\fIMűvelet =\fP sorral mentődik; az alapértelmezett billentyűk visszaállításához
+törölje ezt a sort a fájlból.
 
 .TP
 \fBMentés\fP

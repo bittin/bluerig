@@ -1264,7 +1264,8 @@ Add another key to the action.
 
 .TP
 \fBF8, Del\fP
-Remove the key.
+Remove the key. An action left with no keys is saved as
+\fIAction =\fP; delete that line of the file to have its default keys back.
 
 .TP
 \fBSave\fP

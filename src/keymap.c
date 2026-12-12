@@ -344,6 +344,60 @@ static const global_keymap_ini_t default_editor_keymap[] = {
     },
 };
 
+/* The actions of the editor with no key by default: the Key bindings dialog shows them too */
+static const char *const editor_unbound_actions[] = {
+    "EditUserMenu",
+    "History",
+    "DeleteToHome",
+    "Options",
+    "LearnKeys",
+    "KeyBindings",
+    "KeySniffer",
+    "ManagePlugins",
+    "OptionsAppearance",
+    "SaveSetup",
+    "Close",
+    "ParagraphUp",
+    "ParagraphDown",
+    "EditFile",
+    "MarkWord",
+    "MarkLine",
+    "Date",
+    "MacroStartRecord",
+    "MacroStopRecord",
+    "MacroExplorer",
+    "RepeatStartStopRecord",
+    "UnfoldAll",
+    "MarkParagraphUp",
+    "MarkParagraphDown",
+    "MarkColumnScrollUp",
+    "MarkColumnScrollDown",
+    "MarkColumnParagraphUp",
+    "MarkColumnParagraphDown",
+    "BlockShiftLeft",
+    "BlockShiftRight",
+    "ShowControlChars",
+    "SyntaxChoose",
+    "ShowMargin",
+    "OptionsSaveMode",
+    "About",
+    "WindowMove",
+    "WindowResize",
+    "WindowFullscreen",
+    "WindowList",
+    "WindowSticky",
+    "WindowNext",
+    "WindowPrev",
+    "WindowTabNext",
+    "WindowTabPrev",
+    "WindowLayout",
+#ifdef HAVE_ASPELL
+    "SpellCheck",
+    "SpellCheckCurrentWord",
+    "SpellCheckSelectLang",
+#endif
+};
+
 /* emacs keyboard layout emulation */
 static const global_keymap_ini_t default_editor_x_keymap[] = {
     { NULL, NULL },
@@ -382,6 +436,23 @@ static const global_keymap_ini_t default_mcterm_keymap[] = {
     { NULL, NULL },
 };
 
+/* the sections of the program */
+static const struct
+{
+    const char *section;
+    const global_keymap_ini_t *keys;
+} default_keymaps[] = {
+    { KEYMAP_SECTION_DIALOG, default_dialog_keymap },
+    { KEYMAP_SECTION_MENU, default_menu_keymap },
+    { KEYMAP_SECTION_INPUT, default_input_keymap },
+    { KEYMAP_SECTION_LISTBOX, default_listbox_keymap },
+    { KEYMAP_SECTION_RADIO, default_radio_keymap },
+    { KEYMAP_SECTION_HELP, default_help_keymap },
+    { KEYMAP_SECTION_EDITOR, default_editor_keymap },
+    { KEYMAP_SECTION_EDITOR_EXT, default_editor_x_keymap },
+    { KEYMAP_SECTION_MCTERM, default_mcterm_keymap },
+};
+
 /* --------------------------------------------------------------------------------------------- */
 /*** file scope functions ************************************************************************/
 /* --------------------------------------------------------------------------------------------- */
@@ -402,18 +473,27 @@ static mc_config_t *
 create_default_keymap (void)
 {
     mc_config_t *keymap;
+    size_t i;
+    guint p, k;
 
     keymap = mc_config_init (NULL, TRUE);
 
-    create_default_keymap_section (keymap, KEYMAP_SECTION_DIALOG, default_dialog_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_MENU, default_menu_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_INPUT, default_input_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_LISTBOX, default_listbox_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_RADIO, default_radio_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_HELP, default_help_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_EDITOR, default_editor_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_EDITOR_EXT, default_editor_x_keymap);
-    create_default_keymap_section (keymap, KEYMAP_SECTION_MCTERM, default_mcterm_keymap);
+    for (i = 0; i < G_N_ELEMENTS (default_keymaps); i++)
+        create_default_keymap_section (keymap, default_keymaps[i].section, default_keymaps[i].keys);
+
+    // those of the plugins: a file with "Action =" takes the default keys away from them too
+    for (p = 0; plugin_sections != NULL && p < plugin_sections->len; p++)
+    {
+        const keymap_plugin_section_t *ps = g_ptr_array_index (plugin_sections, p);
+
+        for (k = 0; k < ps->defaults->len; k++)
+        {
+            const keymap_command_t *c = &g_array_index (ps->defaults, keymap_command_t, k);
+
+            if (c->keys != NULL)
+                mc_config_set_string_raw (keymap, ps->section, c->name, c->keys);
+        }
+    }
 
     return keymap;
 }
@@ -636,7 +716,8 @@ keymap_plugin_section_load (keymap_plugin_section_t *ps, mc_config_t *cfg)
         long action;
         gchar **keys, **k;
 
-        if (c->keys == NULL || (cfg != NULL && mc_config_has_param (cfg, ps->section, c->name)))
+        // the keymap loaded has the default keys already, but for what a file took away
+        if (c->keys == NULL || cfg != NULL)
             continue;
         action = keybind_lookup_action (c->name);
         if (action == CK_IgnoreKey)
@@ -824,6 +905,37 @@ keymap_plugin_section (guint index, const char **section, const char **title)
     *section = ps->section;
     *title = ps->title;
     return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* The name of the action @index of a section, whether it has keys or not; NULL after the last.  An
+   action bound in a file alone is not among them */
+
+const char *
+keymap_section_action (const char *section, guint index)
+{
+    const keymap_plugin_section_t *ps = keymap_plugin_section_find (section);
+    size_t i;
+
+    if (ps != NULL)
+        return index < ps->defaults->len
+            ? g_array_index (ps->defaults, keymap_command_t, index).name
+            : NULL;
+
+    for (i = 0; i < G_N_ELEMENTS (default_keymaps); i++)
+        if (strcmp (default_keymaps[i].section, section) == 0)
+        {
+            const global_keymap_ini_t *k;
+
+            for (k = default_keymaps[i].keys; k->key != NULL; k++)
+                if (index-- == 0)
+                    return k->key;
+            if (default_keymaps[i].keys == default_editor_keymap
+                && index < G_N_ELEMENTS (editor_unbound_actions))
+                return editor_unbound_actions[index];
+        }
+    return NULL;
 }
 
 /* --------------------------------------------------------------------------------------------- */

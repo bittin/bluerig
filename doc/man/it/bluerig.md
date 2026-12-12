@@ -713,7 +713,8 @@ con \*.
 : Aggiunge un altro tasto all'azione.
 
 **F8, Del**
-: Toglie il tasto.
+: Toglie il tasto. Un'azione rimasta senza tasti è salvata come
+*Azione =*; per riavere i tasti predefiniti cancellare quella riga del file.
 
 **Salva**
 : Scrive le modifiche in

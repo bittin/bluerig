@@ -712,7 +712,9 @@ cambiadas llevan la marca \*.
 : Añadir otra tecla a la acción.
 
 **F8, Del**
-: Quitar la tecla.
+: Quitar la tecla. Una acción que queda sin teclas se guarda como
+*Acción =*; borre esa línea del archivo para recuperar sus teclas
+predeterminadas.
 
 **Guardar**
 : Escribir los cambios en

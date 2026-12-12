@@ -182,6 +182,27 @@ kbd_action_compare (const void *a, const void *b)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* An action put at the end of the dictionary, with a key or with none (NULL) */
+static void
+kbd_dict_add (long command, const char *action_name, const char *key, mc_config_t *user_cfg)
+{
+    kbd_action_t ne;
+    const char *desc = keybind_lookup_actiondesc (command);
+
+    ne.action_name = g_strdup (action_name);
+    ne.desc = g_strdup ((desc != NULL) ? _ (desc) : action_name);
+    ne.command = command;
+    ne.keys = g_ptr_array_new_with_free_func (g_free);
+    ne.overridden = user_cfg != NULL && kbd_current_section != NULL
+        && mc_config_has_param (user_cfg, kbd_current_section, action_name);
+    ne.dirty = FALSE;
+    if (key != NULL)
+        g_ptr_array_add (ne.keys, g_strdup (key));
+    g_array_append_val (kbd_dict, ne);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /**
  * Build the dictionary from keymap for current section.
  * Groups entries by command, collects all keys per command.
@@ -258,27 +279,26 @@ kbd_dict_build (void)
         }
 
         if (!found)
-        {
-            kbd_action_t ne;
-            const char *desc;
+            kbd_dict_add (keymap[i].command, action_name, caption, user_cfg);
+    }
 
-            desc = keybind_lookup_actiondesc (keymap[i].command);
+    /* the actions with no key: one can be given here */
+    for (i = 0;; i++)
+    {
+        const char *action_name = keymap_section_action (kbd_current_section, (guint) i);
+        long command;
+        guint gi;
 
-            ne.action_name = g_strdup (action_name);
-            ne.desc = g_strdup ((desc != NULL) ? _ (desc) : action_name);
-            ne.command = keymap[i].command;
-            ne.keys = g_ptr_array_new_with_free_func (g_free);
-            ne.overridden = FALSE;
-            ne.dirty = FALSE;
-
-            if (user_cfg != NULL && kbd_current_section != NULL)
-                ne.overridden = mc_config_has_param (user_cfg, kbd_current_section, action_name);
-
-            if (caption != NULL)
-                g_ptr_array_add (ne.keys, g_strdup (caption));
-
-            g_array_append_val (kbd_dict, ne);
-        }
+        if (action_name == NULL)
+            break;
+        command = keybind_lookup_action (action_name);
+        if (command == CK_IgnoreKey)
+            continue;
+        for (gi = 0; gi < kbd_dict->len; gi++)
+            if (g_array_index (kbd_dict, kbd_action_t, gi).command == command)
+                break;
+        if (gi == kbd_dict->len)
+            kbd_dict_add (command, action_name, NULL, user_cfg);
     }
 
     /* sort */
@@ -484,6 +504,62 @@ keybind_get_action_idx_for_row (int row)
 }
 
 /* --------------------------------------------------------------------------------------------- */
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* A key about to be given to @command taken from every other action that has it: the first of them
+   in the keymap would go on having it.  The user is asked once, FALSE when they refuse */
+static gboolean
+keybind_take_key (long command, int keycode, const char *key_name)
+{
+    GString *owners = g_string_new (NULL);
+    gboolean ok = TRUE;
+    int pass;
+
+    for (pass = 0; ok && pass < 2; pass++)
+    {
+        guint i;
+
+        for (i = 0; i < kbd_dict->len; i++)
+        {
+            kbd_action_t *a = &g_array_index (kbd_dict, kbd_action_t, i);
+            gboolean has = FALSE;
+            guint k = 0;
+
+            while (a->command != command && k < a->keys->len)
+            {
+                const char *name = (const char *) g_ptr_array_index (a->keys, k);
+
+                if (tty_keyname_to_keycode (name, NULL) != keycode)
+                    k++;
+                else
+                {
+                    has = TRUE;
+                    if (pass == 0)
+                        break;
+                    g_ptr_array_remove_index (a->keys, k);
+                    a->dirty = TRUE;
+                }
+            }
+            if (has && pass == 0)
+                g_string_append_printf (owners, "%s%s", owners->len != 0 ? ", " : "", a->desc);
+        }
+
+        if (pass == 0)
+        {
+            char *text;
+
+            if (owners->len == 0)
+                break;
+            text = g_strdup_printf (_ ("%s is already bound to %s.\nReassign anyway?"), key_name,
+                                    owners->str);
+            ok = query_dialog (_ ("Warning"), text, D_NORMAL, 2, _ ("&Yes"), _ ("&No")) == 0;
+            g_free (text);
+        }
+    }
+    g_string_free (owners, TRUE);
+    return ok;
+}
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -718,7 +794,8 @@ keybind_inline_learn (const char *raw_seq, int row)
                 }
 
                 command = keybind_get_command_for_row (row);
-                if (command != CK_IgnoreKey)
+                if (command != CK_IgnoreKey
+                    && keybind_take_key (command, keycode_learn, full_name_learn))
                 {
                     int kix = keybind_get_key_idx_for_row (row);
                     keybind_record_change (command, full_name_learn, kix);
@@ -750,10 +827,10 @@ keybind_clear_key (void)
         return;
 
     a = &g_array_index (kbd_dict, kbd_action_t, (guint) action_idx);
-    a->dirty = TRUE;
 
     if (key_idx >= 0 && key_idx < (int) a->keys->len)
     {
+        a->dirty = TRUE;
         g_ptr_array_remove_index (a->keys, (guint) key_idx);
         kbd_dict_fill_table ();
         table_set_current (kbd_table, row);
@@ -801,8 +878,8 @@ keybind_save_changes (void)
         if (kbd_current_section == NULL)
             continue;
 
-        if (a->keys->len > 0)
         {
+            // "Action =" for one left with no key: with no line its default keys would come back
             GString *val;
             guint ki;
 
@@ -816,8 +893,6 @@ keybind_save_changes (void)
             mc_config_set_string (cfg, kbd_current_section, a->action_name, val->str);
             g_string_free (val, TRUE);
         }
-        else
-            mc_config_del_key (cfg, kbd_current_section, a->action_name);
 
         a->dirty = FALSE;
         a->overridden = TRUE;
@@ -950,56 +1025,11 @@ keybind_dlg_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, voi
                             kbd_action_t *a =
                                 &g_array_index (kbd_dict, kbd_action_t, (guint) action_idx);
 
-                            /* warn if this key is already bound to another action */
+                            if (!keybind_take_key (a->command, keycode, key_name))
                             {
-                                guint ci;
-                                gboolean conflict = FALSE;
-
-                                for (ci = 0; ci < kbd_dict->len && !conflict; ci++)
-                                {
-                                    kbd_action_t *other =
-                                        &g_array_index (kbd_dict, kbd_action_t, ci);
-                                    guint ki;
-
-                                    if (other->command == a->command)
-                                        continue;
-
-                                    for (ki = 0; ki < other->keys->len; ki++)
-                                    {
-                                        int other_kc;
-
-                                        other_kc = tty_keyname_to_keycode (
-                                            (const char *) g_ptr_array_index (other->keys, ki),
-                                            NULL);
-                                        if (other_kc > 0 && other_kc == keycode)
-                                        {
-                                            char *warn_msg;
-                                            int answer;
-
-                                            warn_msg =
-                                                g_strdup_printf (_ ("%s is already bound to %s.\n"
-                                                                    "Reassign anyway?"),
-                                                                 key_name, other->desc);
-                                            answer =
-                                                query_dialog (_ ("Warning"), warn_msg, D_NORMAL, 2,
-                                                              _ ("&Yes"), _ ("&No"));
-                                            g_free (warn_msg);
-
-                                            if (answer != 0)
-                                            {
-                                                g_free (key_name);
-                                                /* seq is freed at capture_done */
-                                                goto capture_done;
-                                            }
-
-                                            /* remove from the other action */
-                                            g_ptr_array_remove_index (other->keys, ki);
-                                            other->dirty = TRUE;
-                                            conflict = TRUE;
-                                            break;
-                                        }
-                                    }
-                                }
+                                g_free (key_name);
+                                /* seq is freed at capture_done */
+                                goto capture_done;
                             }
 
                             a->dirty = TRUE;

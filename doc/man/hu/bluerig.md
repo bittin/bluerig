@@ -718,7 +718,9 @@ A megváltoztatott kötésű műveleteket \* jelöli.
 : Újabb billentyű hozzáadása a művelethez.
 
 **F8, Del**
-: A billentyű eltávolítása.
+: A billentyű eltávolítása. A billentyű nélkül maradt művelet a
+*Művelet =* sorral mentődik; az alapértelmezett billentyűk visszaállításához
+törölje ezt a sort a fájlból.
 
 **Mentés**
 : A változtatások kiírása a

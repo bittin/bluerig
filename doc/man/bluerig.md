@@ -703,7 +703,8 @@ marked with \*.
 : Add another key to the action.
 
 **F8, Del**
-: Remove the key.
+: Remove the key. An action left with no keys is saved as
+*Action =*; delete that line of the file to have its default keys back.
 
 **Save**
 : Write the changes to
