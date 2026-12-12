@@ -153,6 +153,9 @@ endif
 if have_gmodule and json_glib.found()
   install_data('plugins/lsp/lsp.md', 'plugins/query/query.md', install_dir: pkgdatadir / 'help')
 endif
+if have_gmodule
+  install_data('plugins/rest/rest.md', install_dir: pkgdatadir / 'help')
+endif
 # their translations, found by the help as name.lang.md
 if have_nls
   install_data(
@@ -172,6 +175,9 @@ if have_nls
   if have_gmodule and json_glib.found()
     install_data('plugins/lsp/lsp.ru.md', 'plugins/query/query.ru.md',
                  install_dir: pkgdatadir / 'help')
+  endif
+  if have_gmodule
+    install_data('plugins/rest/rest.ru.md', install_dir: pkgdatadir / 'help')
   endif
 endif
 

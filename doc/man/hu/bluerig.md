@@ -46,6 +46,10 @@ A Query bővítmény kell hozzá.
 : A projekt megnyitása hibakeresési módban. Megjelenik a projekt fája és a
 hibakereső panelje. A Project, a Build és a Debugger bővítmény kell hozzá.
 
+*-R könyvtár, --rest=könyvtár*
+: Megnyitja a REST klienst a könyvtár és első szintű alkönyvtárai *.http*
+fájljaival. A REST client és a HTTP bővítmény kell hozzá.
+
 *-G könyvtár, --git=könyvtár*
 : Az adott könyvtár Git ablakának megnyitása. Az ablak bezárása kilép a
 bluerigből. Utána az alábbi kapcsolók egyike állhat. *--git* nélkül a

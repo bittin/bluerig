@@ -501,6 +501,9 @@ rest_window_command (rest_window_t *rw, long command)
 
     switch (command)
     {
+    case CK_Help:
+        rest_help ();
+        return TRUE;
     case REST_CMD_SAVE:
         rest_window_tell (rw, REST_EVENT_SAVE, NULL);
         return TRUE;
@@ -776,6 +779,12 @@ rest_window_key (rest_window_t *rw, int key)
 {
     Widget *w = WIDGET (rw);
     Widget *focused = rest_window_focused (rw);
+
+    if (key == KEY_F (1))
+    {
+        rest_help ();
+        return MSG_HANDLED;
+    }
 
     // Tab goes from widget to widget before the widget sees it, as in a dialog: the editor gives
     // it to the window.  A widget that wants it has it
@@ -1159,6 +1168,16 @@ rest_dict_take_area (GVariantDict *dict, const char *key, const WTextArea *area)
 
 /* --------------------------------------------------------------------------------------------- */
 /*** public functions ****************************************************************************/
+/* --------------------------------------------------------------------------------------------- */
+
+void
+rest_help (void)
+{
+    ev_help_t event_data = { REST_HELP_FILE, REST_HELP_NODE, NULL };
+
+    mc_event_raise (MCEVENT_GROUP_CORE, "help", &event_data);
+}
+
 /* --------------------------------------------------------------------------------------------- */
 
 char *

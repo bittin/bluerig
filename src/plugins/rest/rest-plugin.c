@@ -686,6 +686,9 @@ rest_tree_key (edit_tree_t *tree, mctree_node_t *node, int key)
 
     switch (key)
     {
+    case KEY_F (1):
+        rest_help ();
+        return TRUE;
     case KEY_F (3):
     case KEY_IC:
         rest_emit (r, "new", n != NULL ? n->id : "", NULL);
@@ -1279,9 +1282,17 @@ static mc_ep_result_t
 rest_plugin_key (void *plugin_data, int key, void *edit)
 {
     rest_t *r = (rest_t *) plugin_data;
+    const void *window = r->host->window_current (r->host);
 
+    // F1 in a window of the client is its help: the editor takes F1 before the windows do
+    if (edit == NULL && key == KEY_F (1) && window != NULL
+        && (window == (void *) r->request || window == (void *) r->tree))
+    {
+        rest_help ();
+        return MC_EPR_OK;
+    }
     if (edit != NULL || key != KEY_F (4) || r->body_window == NULL || r->body_name == NULL
-        || *r->body_name == '\0' || r->host->window_current (r->host) != r->body_window)
+        || *r->body_name == '\0' || window != r->body_window)
         return MC_EPR_NOT_SUPPORTED;
     rest_edit_open (r, -1, r->body_name, r->body_text);
     return MC_EPR_OK;
@@ -1324,6 +1335,8 @@ static const mc_editor_plugin_t rest_plugin = {
     .handle_key = rest_plugin_key,
     .handle_event = rest_plugin_event,
     .on_file_close = rest_plugin_file_close,
+    .help_file = REST_HELP_FILE,
+    .help_node = "rest-client",
     .summary = N_ ("The windows of the REST client: the request and the collections"),
 };
 

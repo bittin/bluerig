@@ -46,6 +46,10 @@ Potrzebna jest wtyczka Query.
 : Otwiera projekt w trybie debugowania. Pokazuje drzewo projektu i panel
 debugera. Potrzebne są wtyczki Project, Build i Debugger.
 
+*-R katalog, --rest=katalog*
+: Otwiera klienta REST na plikach *.http* tego katalogu i jego podkatalogów
+pierwszego poziomu. Wymaga wtyczek REST client i HTTP.
+
 *-G katalog, --git=katalog*
 : Otwiera okno Git dla tego katalogu. Zamknięcie okna kończy bluerig.
 Po niej może stać jedna z poniższych opcji. Bez *--git* opcja dotyczy

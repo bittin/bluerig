@@ -56,6 +56,11 @@ Abrir el proyecto en modo de depuración. Muestra el árbol del proyecto y el
 panel del depurador. Necesita los complementos Project, Build y Debugger.
 
 .TP
+\fI\-R directorio, \-\-rest=directorio\fP
+Abrir el cliente REST con los archivos \fI\&.http\fP de ese directorio y de sus
+subdirectorios de primer nivel. Necesita los complementos REST client y HTTP.
+
+.TP
 \fI\-G directorio, \-\-git=directorio\fP
 Abrir la ventana Git de ese directorio. Al cerrar la ventana termina
 bluerig. Puede combinar esta opción con una de las siguientes. Si omite

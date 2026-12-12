@@ -54,6 +54,11 @@ Apre il progetto in modalità debug. Mostra l'albero del progetto e il
 pannello del debugger. Servono i plugin Project, Build e Debugger.
 
 .TP
+\fI\-R directory, \-\-rest=directory\fP
+Apre il client REST sui file \fI\&.http\fP di quella directory e delle sue
+sottodirectory di primo livello. Richiede i plugin REST client e HTTP.
+
+.TP
 \fI\-G directory, \-\-git=directory\fP
 Apre la finestra Git per quella directory. Chiudere la finestra termina
 bluerig. Si può combinare con una delle opzioni seguenti. Senza \fI\-\-git\fP

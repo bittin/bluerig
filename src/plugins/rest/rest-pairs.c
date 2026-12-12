@@ -116,7 +116,8 @@ rest_pairs_dialog (const rest_pairs_t *page, rest_pair_t *pair)
         quick_dialog_t qdlg = {
             .rect = { -1, -1, 0, MIN (64, COLS - 4) },
             .title = page->what,
-            .help = "[REST client]",
+            .help = REST_HELP_NODE,
+            .help_file = REST_HELP_FILE,
             .widgets = widgets,
             .callback = NULL,
             .mouse_callback = NULL,
