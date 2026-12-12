@@ -159,8 +159,13 @@ mctree_view_cursor_to_node (mctree_view_t *view, mctree_node_t *node)
 
 /* --------------------------------------------------------------------------------------------- */
 
-/* Put the cursor on the node, opening the way to it. */
-static void
+/**
+ * Put the cursor on a node, opening the way to it.
+ *
+ * @param view the view
+ * @param node a node of its model
+ */
+void
 mctree_view_goto_node (mctree_view_t *view, mctree_node_t *node)
 {
     mctree_node_t *parent;

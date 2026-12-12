@@ -63,7 +63,8 @@ button_default_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, 
 {
     WButton *b = BUTTON (w);
     WGroup *g = w->owner;
-    WDialog *h = DIALOG (g);
+    // a button of a window of the editor is in its group, the window in the dialog
+    WDialog *h = widget_get_dialog (w);
     int off = 0;
 
     switch (msg)

@@ -71,6 +71,16 @@ module is (section 3), and are examples of one:
                                  Protocol when json-glib is found.
                                  Built when GModule is found.
 
+  src/plugins/http/       http.so: the service "http", requests of
+                                 HTTP sent by a thread of the plugin
+                                 with libcurl, which it loads the
+                                 first time a request starts (as the
+                                 query plugin loads libpq): the editor
+                                 starts without it.  Its methods and
+                                 the signal "finished" are listed in
+                                 http-plugin.c; the Lua script rest
+                                 uses it.  Built when GModule is
+                                 found.
   src/plugins/terminal/   terminal.so: a window of its own
                                  (section 9), the shell in the
                                  terminal of mc, shown and hidden by

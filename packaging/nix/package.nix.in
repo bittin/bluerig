@@ -13,6 +13,7 @@
   lua5_4,
   libpq,
   aspell,
+  curl,
   check,
   versionCheckHook,
   nix-update-script,
@@ -36,6 +37,8 @@ stdenv.mkDerivation (finalAttrs: {
       --replace-fail '"libpq.so.5"' '"${lib.getLib libpq}/lib/libpq${stdenv.hostPlatform.extensions.sharedLibrary}"'
     substituteInPlace src/plugins/spell/spell.c \
       --replace-fail '"libaspell"' '"${lib.getLib aspell}/lib/libaspell${stdenv.hostPlatform.extensions.sharedLibrary}"'
+    substituteInPlace src/plugins/http/http-curl.c \
+      --replace-fail '"libcurl.so.4"' '"${lib.getLib curl}/lib/libcurl${stdenv.hostPlatform.extensions.sharedLibrary}"'
   '';
 
   nativeBuildInputs = [

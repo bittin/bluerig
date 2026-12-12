@@ -300,6 +300,22 @@
       "summary": "Show a native informational message box."
     },
     {
+      "signature": "mc.util.password_encode(text, salt?) -> string|nil",
+      "workspace": "any",
+      "capability": "—",
+      "mutation": "no",
+      "errors": [],
+      "summary": "A password masked from a look at the file it is kept in, not encrypted: \"enc:\" and the base64 of its bytes XOR the name of the user and the salt (the name of the plugin).  The same as mcommander keeps the passwords of its connections.  nil for an empty text."
+    },
+    {
+      "signature": "mc.util.password_decode(text, salt?) -> string",
+      "workspace": "any",
+      "capability": "—",
+      "mutation": "no",
+      "errors": [],
+      "summary": "The password of mc.util.password_encode with the same salt; a text without \"enc:\" is a password as it is and comes back as it is."
+    },
+    {
       "signature": "mc.tty.info(section?) -> table|nil, error?",
       "workspace": "any",
       "capability": "tty",

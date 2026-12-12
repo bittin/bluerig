@@ -193,6 +193,8 @@ if have_gmodule
   subdir('plugins/viewer')
   subdir('plugins/diffviewer')
   subdir('plugins/debugger')
+  subdir('plugins/http')
+  subdir('plugins/rest')
   if json_glib.found()
     subdir('plugins/lsp')
     subdir('plugins/query')

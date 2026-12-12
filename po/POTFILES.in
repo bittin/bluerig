@@ -46,6 +46,9 @@ src/plugins/query/query-pg-schema.c
 src/plugins/query/query-postgres.c
 src/plugins/query/query-pq.c
 src/plugins/query/query-tree.c
+src/plugins/rest/rest-plugin.c
+src/plugins/rest/rest-window.c
+src/plugins/rest/rest-pairs.c
 src/plugins/build/build.c
 src/plugins/etags/etags.c
 src/plugins/spell/spell.c

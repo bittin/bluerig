@@ -295,6 +295,56 @@ clipboard_text_to_file (const gchar *event_group_name, const gchar *event_name, 
 
 /* event callback */
 gboolean
+clipboard_private_text_to_file (const gchar *event_group_name, const gchar *event_name,
+                                gpointer init_data, gpointer data)
+{
+    ev_clipboard_private_text_to_file_t *event_data = data;
+    char *path, *dir, *tmp;
+    int fd;
+
+    (void) event_group_name;
+    (void) event_name;
+    (void) init_data;
+
+    path = mc_config_get_full_path (EDIT_HOME_CLIP_FILE);
+    dir = g_path_get_dirname (path);
+    (void) mkdir (dir, 0700);
+    g_free (dir);
+
+    // Replace the old inode so that open descriptors to a shared clipboard cannot read the text.
+    tmp = g_strconcat (path, ".XXXXXX", (char *) NULL);
+    fd = g_mkstemp_full (tmp, O_RDWR | O_BINARY, 0600);
+    if (fd >= 0)
+    {
+        FILE *file = fdopen (fd, "wb");
+        gboolean ok = FALSE;
+
+        if (file != NULL)
+        {
+            const size_t len = strlen (event_data->text);
+
+            ok = fchmod (fd, 0600) == 0 && fwrite (event_data->text, 1, len, file) == len;
+            if (fclose (file) != 0)
+                ok = FALSE;
+        }
+        else
+            (void) close (fd);
+
+        event_data->ret = ok && rename (tmp, path) == 0;
+        if (event_data->ret)
+            clip_info_drop_home ();
+        else
+            (void) unlink (tmp);
+    }
+    g_free (tmp);
+    g_free (path);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* event callback */
+gboolean
 clipboard_text_from_file (const gchar *event_group_name, const gchar *event_name,
                           gpointer init_data, gpointer data)
 {

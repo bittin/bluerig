@@ -1260,6 +1260,31 @@ START_TEST (test_window_docks)
     ck_assert (!widget_get_state (WIDGET (b2), WST_VISIBLE));
     ck_assert (edit_dock_tab () == &b1->window);
 
+    /* a tab chosen from the tab in front, two files over each other: the file on top stays on
+       top, the focus going to the new tab, not by a file */
+    {
+        test_window_t *file2 = sticky_window_new (1, 0, 17, 56);
+        Widget *top_file = NULL;
+        GList *l;
+        int i;
+
+        widget_select (WIDGET (win));
+        widget_select (WIDGET (b1));
+        // as the editor is: a window hidden with the focus gives it to the next one
+        WIDGET (&owner)->state |= WST_ACTIVE;
+        for (i = 0; i < 4; i++)
+        {
+            edit_dock_tab_step (&owner, 1);
+            ck_assert_ptr_eq (owner.group.current->data, edit_dock_tab ());
+            for (l = owner.group.widgets; l != NULL; l = g_list_next (l))
+                if (l->data == win || l->data == file2)
+                    top_file = WIDGET (l->data);
+            ck_assert_ptr_eq (top_file, win);
+        }
+        WIDGET (&owner)->state &= ~WST_ACTIVE;
+        sticky_window_free (file2);
+    }
+
     // the tabs go one by one, then the column: the file has the screen again
     ck_assert (edit_dock_remove (&b1->window));
     ck_assert (widget_get_state (WIDGET (b2), WST_VISIBLE));

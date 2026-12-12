@@ -1,5 +1,5 @@
 /** \file tabset.h
- *  \brief Header: WTabset widget, a row of tabs
+ *  \brief Header: WTabset widget, a row or a column of tabs
  */
 
 #ifndef MC__WIDGET_TABSET_H
@@ -18,9 +18,9 @@
 /*** structures declarations (and typedefs of structures)*****************************************/
 
 /*
- * A row of tabs, one of them current.  Each change is sent to the client, the owner when there is
- * none, as MSG_NOTIFY with the tabset as the sender.  The hotkey of a tab works from anywhere in
- * the group.
+ * A row of tabs, or a column of them, a tab a line, one of them current.  Each change is sent to
+ * the client, the owner when there is none, as MSG_NOTIFY with the tabset as the sender.  The
+ * hotkey of a tab works from anywhere in the group.
  */
 typedef struct
 {
@@ -32,6 +32,7 @@ typedef struct
     Widget *client;        // told of the changes; NULL for the owner
     gboolean transparent;  // draws its tabs alone: between them what is under it, a frame
     int gap;               // the columns between two tabs
+    gboolean vertical;     // a column: a tab a line, Up and Down go from tab to tab
 } WTabset;
 
 /*** global variables defined in .c file *********************************************************/
@@ -48,7 +49,10 @@ void tabset_set_note (WTabset *t, int index, const char *note);
 void tabset_set_client (WTabset *t, Widget *client);
 void tabset_set_transparent (WTabset *t, gboolean transparent);
 void tabset_set_gap (WTabset *t, int gap);
+void tabset_set_vertical (WTabset *t, gboolean vertical);
+int tabset_get_width (const WTabset *t);
 int tabset_tab_at (const WTabset *t, int x);
+int tabset_tab_at_line (const WTabset *t, int y);
 
 /*** inline functions ****************************************************************************/
 

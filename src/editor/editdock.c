@@ -497,8 +497,12 @@ edit_dock_tab_select (WEditWindow *win)
     if (h == NULL || dock_bottom_index (win) < 0)
         return;
     tab = win;
-    edit_dock_arrange (h);
+    /* the focus on the new tab before the one in front hides: a window hidden with the focus
+       gives it to the next one, a window of a file it raises over the others */
+    if (!widget_get_state (WIDGET (win), WST_VISIBLE))
+        widget_show (WIDGET (win));
     widget_select (WIDGET (win));
+    edit_dock_arrange (h);
 }
 
 /* --------------------------------------------------------------------------------------------- */

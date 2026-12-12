@@ -89,12 +89,18 @@ modules are disabled for these lookups.
 
 The shared directories are `${datadir}/bluerig/lua/lib/` for system scripts and
 `${XDG_DATA_HOME:-~/.local/share}/bluerig/lua/lib/` for user scripts.  A system script
-never searches the user shared directory.  bluerig ships one shared module,
-`base64text`: what a string of base64 holds, told short enough for a line
-(`inspect(s, want)` and `note(info, width)`); the renderers of JSON and XML
-show it beside such a string.  A copy of a renderer among the user scripts
-needs a copy of the module in the user shared directory, or shows the
-strings as they are.
+never searches the user shared directory.  bluerig ships five shared
+modules.  `base64text`: what a string of base64 holds, told short enough for
+a line (`inspect(s, want)` and `note(info, width)`); the renderers of JSON and
+XML show it beside such a string.  `jsonparse` and `jsonview`: JSON read with
+its comments and the line of every value (`parse(text)`), and drawn a value to
+a line, an array of objects as a table (`view(roots, opts)`); the renderer of
+JSON and the REST client draw with them.  `xmlparse` and `xmlview`: the same
+for XML, an element to a line, used by the renderer of XML and the REST
+client.  A copy of a renderer among the user
+scripts needs a copy of the modules in the user shared directory: without
+`base64text` it shows the strings as they are, without the JSON or XML modules
+it does not load.
 
 ## API
 

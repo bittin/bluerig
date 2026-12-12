@@ -17,6 +17,13 @@
 
 /*** structures declarations (and typedefs of structures)*****************************************/
 
+/* MCEVENT_GROUP_CORE:clipboard_private_text_to_file */
+typedef struct
+{
+    const char *text;
+    gboolean ret;
+} ev_clipboard_private_text_to_file_t;
+
 /* MCEVENT_GROUP_CORE:clipboard_text_from_file */
 typedef struct
 {

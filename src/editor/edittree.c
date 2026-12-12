@@ -162,7 +162,12 @@ edit_tree_draw (edit_tree_t *tree)
                 g_string_append_printf (mark, "%s ",
                                         node->expanded ? tree->glyph_open : tree->glyph_closed);
             else
-                g_string_append (mark, "  ");
+            {
+                const char *leaf =
+                    tree->ops->leaf_mark != NULL ? tree->ops->leaf_mark (tree, node) : NULL;
+
+                g_string_append (mark, leaf != NULL ? leaf : "  ");
+            }
             if (tree->ops->row != NULL)
                 tree->ops->row (tree, node, name, info);
             else

@@ -84,6 +84,7 @@ if have_gmodule
             meson.project_source_root() / 'src' / 'plugins' / 'lua' / 'lib'),
           '-DTEST_LUA_EXAMPLES_DIR="@0@"'.format(
             meson.project_source_root() / 'src' / 'plugins' / 'lua' / 'examples'),
+          '-DTEST_LUA_CHECKS_DIR="@0@"'.format(meson.current_source_dir() / 'lua-checks'),
         ],
         dependencies: test_lib_deps),
       depends: mc_lua,

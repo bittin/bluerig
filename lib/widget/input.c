@@ -881,7 +881,7 @@ input_save_history (const gchar *event_group_name, const gchar *event_name, gpoi
     (void) event_group_name;
     (void) event_name;
 
-    if (!in->is_password && (DIALOG (WIDGET (in)->owner)->ret_value != B_CANCEL))
+    if (!in->is_password && (widget_get_dialog (WIDGET (in))->ret_value != B_CANCEL))
         input_push_history (in);
 
     // save modified history regardless of ret_value
@@ -1108,6 +1108,7 @@ input_new (int y, int x, const int *colors, int width, const char *def_text, con
     in->history.current = NULL;
     in->history.changed = FALSE;
     in->history.name = NULL;
+    in->events = NULL;
     if ((histname != NULL) && (*histname != '\0'))
         in->history.name = g_strdup (histname);
     // history will be loaded later
@@ -1123,16 +1124,19 @@ cb_ret_t
 input_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data)
 {
     WInput *in = INPUT (w);
-    WDialog *h = DIALOG (w->owner);
+    WDialog *h = widget_get_dialog (w);
     cb_ret_t v;
 
     switch (msg)
     {
     case MSG_INIT:
+        /* The events are those of the dialog it comes into; it leaves them by that dialog's name:
+           an input of a window of the editor is destroyed once its window is out of the dialog */
+        in->events = h->event_group;
         // subscribe to "history_load" event
-        mc_event_add (h->event_group, MCEVENT_HISTORY_LOAD, input_load_history, w, NULL);
+        mc_event_add (in->events, MCEVENT_HISTORY_LOAD, input_load_history, w, NULL);
         // subscribe to "history_save" event
-        mc_event_add (h->event_group, MCEVENT_HISTORY_SAVE, input_save_history, w, NULL);
+        mc_event_add (in->events, MCEVENT_HISTORY_SAVE, input_save_history, w, NULL);
         if (in->label != NULL)
             widget_set_state (WIDGET (in->label), WST_DISABLED, widget_get_state (w, WST_DISABLED));
         return MSG_HANDLED;
@@ -1192,12 +1196,12 @@ input_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *dat
 
     case MSG_DESTROY:
         // an input that has never been in a dialog has not subscribed to its events
-        if (h != NULL)
+        if (in->events != NULL)
         {
             // unsubscribe from "history_load" event
-            mc_event_del (h->event_group, MCEVENT_HISTORY_LOAD, input_load_history, w);
+            mc_event_del (in->events, MCEVENT_HISTORY_LOAD, input_load_history, w);
             // unsubscribe from "history_save" event
-            mc_event_del (h->event_group, MCEVENT_HISTORY_SAVE, input_save_history, w);
+            mc_event_del (in->events, MCEVENT_HISTORY_SAVE, input_save_history, w);
         }
         input_destroy (in);
         return MSG_HANDLED;

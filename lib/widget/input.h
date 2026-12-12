@@ -63,6 +63,7 @@ typedef struct
     char charbuf[MB_LEN_MAX];  // buffer for multibytes characters
     size_t charpoint;          // point to end of mulibyte sequence in charbuf
     WLabel *label;             // label associated with this input line
+    const char *events;        // the event group of the dialog of its history, NULL for none
     struct input_history_t
     {
         char *name;        // name of history for loading and saving

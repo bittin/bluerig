@@ -129,12 +129,15 @@ setup (void)
         // a copy of the scripts bluerig ships: Lua takes no directory others may write to, and a
         // tree checked out in a container may be one
         char *copy = g_build_filename (home, "shipped", (char *) NULL);
+        char *modules = g_build_filename (home, "modules", (char *) NULL);
 
         copy_secure (TEST_LUA_SCRIPTS_DIR, copy);
         g_setenv ("MC_LUA_TEST_SYSTEM_SCRIPTS_DIR", copy, TRUE);
+        copy_secure (TEST_LUA_MODULES_DIR, modules);
+        g_setenv ("MC_LUA_TEST_SYSTEM_MODULES_DIR", modules, TRUE);
+        g_free (modules);
         g_free (copy);
     }
-    g_setenv ("MC_LUA_TEST_SYSTEM_MODULES_DIR", TEST_LUA_MODULES_DIR, TRUE);
     packages ();
     {
         char *log = g_build_filename (home, "log", (char *) NULL);

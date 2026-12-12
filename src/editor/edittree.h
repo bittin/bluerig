@@ -32,6 +32,9 @@ typedef struct
     /* The mark of what @node is, between its marker and its name, and its color, -1 for that of
        the row; NULL: none.  The row of the cursor has it in the color of the row */
     void (*icon) (edit_tree_t *tree, const mctree_node_t *node, GString *icon, int *color);
+    /* The mark of @node that does not open, in the two columns of the marker of a node that
+       opens, a dot and a space for one; NULL or a NULL answer: none */
+    const char *(*leaf_mark) (edit_tree_t *tree, const mctree_node_t *node);
     /* Enter or a double click on @node: TRUE when it is taken, else the node opens or closes */
     gboolean (*activate) (edit_tree_t *tree, mctree_node_t *node);
     /* Whether the row of @node stands out, the file in front for one */

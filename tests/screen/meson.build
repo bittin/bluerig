@@ -45,6 +45,19 @@ test('git_window',
   env: screen_env,
   timeout: 60)
 
+# the window of a request of the REST client; the plugin, a module in bluerig, built in
+test('rest_window',
+  executable('rest_window', 'rest_window.c',
+    '../../src/plugins/rest/rest-plugin.c',
+    '../../src/plugins/rest/rest-window.c',
+    '../../src/plugins/rest/rest-pairs.c',
+    c_args: screen_editor_c_args,
+    dependencies: [test_src_deps, terminal_dep]),
+  workdir: meson.current_build_dir(),
+  suite: 'screen',
+  env: screen_env,
+  timeout: 60)
+
 # the tree of a project, bluerig -D
 test('project_window',
   executable('project_window', 'project_window.c',

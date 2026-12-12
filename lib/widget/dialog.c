@@ -522,6 +522,20 @@ dlg_set_default_colors (void)
 
 /* --------------------------------------------------------------------------------------------- */
 
+WDialog *
+widget_get_dialog (const Widget *w)
+{
+    WGroup *g = w->owner;
+
+    // the dialog is the group at the top that owns itself (dlg_create ()); a group none owns is a
+    // window taken out of its dialog, in none
+    while (g != NULL && WIDGET (g)->owner != g)
+        g = WIDGET (g)->owner;
+    return g != NULL ? DIALOG (g) : NULL;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 void
 dlg_close (WDialog *h)
 {

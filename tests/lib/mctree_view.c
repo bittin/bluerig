@@ -392,6 +392,13 @@ START_TEST (test_goto_path_falls_back_to_the_nearest_parent)
     ck_assert_ptr_eq (mctree_view_current_node (view), nsp);
     ck_assert (!mctree_view_goto_path (view, "nowhere"));
 
+    // a node itself, its closed parent opened on the way
+    nsp->expanded = FALSE;
+    mctree_view_rebuild (view);
+    mctree_view_goto_node (view, table);
+    ck_assert (nsp->expanded);
+    ck_assert_ptr_eq (mctree_view_current_node (view), table);
+
     mctree_view_free (view);
     mctree_model_free (model);
 }

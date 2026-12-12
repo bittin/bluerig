@@ -417,6 +417,24 @@ textarea_key (WTextArea *area, int key)
              || key == XCTRL ('a') || key == XCTRL ('e'))
         area->mark_line = -1;
 
+    // a text to be read: what would change it is not its key, a letter may be a hotkey
+    if (area->read_only)
+        switch (key)
+        {
+        case KEY_M_SHIFT | KEY_IC:
+        case KEY_M_SHIFT | KEY_DC:
+        case KEY_BACKSPACE:
+        case KEY_DC:
+        case '\n':
+        case '\r':
+        case KEY_ENTER:
+            return MSG_NOT_HANDLED;
+        default:
+            if (key >= 32 && key <= 255)
+                return MSG_NOT_HANDLED;
+            break;
+        }
+
     switch (key)
     {
     case KEY_M_CTRL | KEY_IC:  // Ctrl-Insert: copy
@@ -548,6 +566,28 @@ textarea_draw (WTextArea *area)
     focused = widget_get_state (w, WST_FOCUSED);
     tty_setcolor (focused ? CORE_INPUT_COLOR : CORE_INPUT_UNCHANGED_COLOR);
 
+    // an empty field: what it is for, dim, a line of the placeholder a row
+    if (area->placeholder != NULL && area->lines->len == 1
+        && *(const char *) g_ptr_array_index (area->lines, 0) == '\0')
+    {
+        const char *p = area->placeholder;
+
+        for (i = 0; i < w->rect.lines; i++)
+            tty_draw_hline (w->rect.y + i, w->rect.x, ' ', w->rect.cols);
+        tty_setcolor (CORE_INPUT_UNCHANGED_COLOR);
+        for (i = 0; i < w->rect.lines && p != NULL; i++)
+        {
+            const char *end = strchr (p, '\n');
+            char *row = g_strndup (p, end != NULL ? (gsize) (end - p) : strlen (p));
+
+            widget_gotoyx (w, i, 0);
+            tty_print_string (str_fit_to_term (row, w->rect.cols, J_LEFT));
+            g_free (row);
+            p = end != NULL ? end + 1 : NULL;
+        }
+        return;
+    }
+
     for (i = 0; i < w->rect.lines; i++)
     {
         const char *line;
@@ -635,6 +675,7 @@ textarea_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *
 
     case MSG_DESTROY:
         g_ptr_array_free (area->lines, TRUE);
+        g_free (area->placeholder);
         return MSG_HANDLED;
 
     default:
@@ -707,6 +748,38 @@ textarea_new (int y, int x, int lines, int cols, const char *text)
     textarea_set_text (area, text);
 
     return area;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * Give a field a placeholder: what it is for, an example of what goes in it, drawn dim while the
+ * field is empty.  It is never the text of the field, and goes away at the first character typed.
+ *
+ * @param area the field
+ * @param text the placeholder, lines parted by "\n"; NULL for none
+ */
+void
+textarea_set_placeholder (WTextArea *area, const char *text)
+{
+    g_free (area->placeholder);
+    area->placeholder = g_strdup (text);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * Make a field a text to be read: the cursor moves in it and what is marked is copied, but no key
+ * changes it.  It is no input then: a letter typed there may be the hotkey of a widget.
+ *
+ * @param area      the field
+ * @param read_only TRUE: no key changes the text
+ */
+void
+textarea_set_read_only (WTextArea *area, gboolean read_only)
+{
+    area->read_only = read_only;
+    widget_set_options (WIDGET (area), WOP_IS_INPUT, !read_only);
 }
 
 /* --------------------------------------------------------------------------------------------- */

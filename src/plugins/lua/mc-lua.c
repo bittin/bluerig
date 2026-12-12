@@ -3927,6 +3927,83 @@ mc_lua_syntax_option (lua_State *lua, const char *name)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The key of the masking of a password: the name of the user, each byte of it XOR the byte of
+   @salt, both taken round; the same as mc_password_encode () of mcommander */
+static void
+mc_lua_password_xor (guchar *data, gsize len, const char *salt)
+{
+    const char *user = g_get_user_name ();
+    size_t i, ulen, slen;
+
+    if (user == NULL || user[0] == '\0')
+        user = "mc";
+    ulen = strlen (user);
+    slen = salt != NULL ? strlen (salt) : 0;
+    for (i = 0; i < len; i++)
+    {
+        guchar k = (guchar) user[i % ulen];
+
+        if (slen > 0)
+            k ^= (guchar) salt[i % slen];
+        data[i] ^= k;
+    }
+}
+
+/** @lua mc.util.password_encode(text, salt?) -> string|nil @mutation no
+ * @summary A password masked from a look at the file it is kept in, not encrypted: "enc:" and
+ * the base64 of its bytes XOR the name of the user and the salt (the name of the plugin).  The
+ * same as mcommander keeps the passwords of its connections.  nil for an empty text. */
+static int
+mc_lua_util_password_encode (lua_State *lua)
+{
+    size_t len;
+    const char *text = luaL_checklstring (lua, 1, &len);
+    const char *salt = luaL_optstring (lua, 2, NULL);
+    guchar *data;
+    gchar *b64;
+
+    if (len == 0)
+    {
+        lua_pushnil (lua);
+        return 1;
+    }
+    data = g_malloc (len);
+    memcpy (data, text, len);
+    mc_lua_password_xor (data, len, salt);
+    b64 = g_base64_encode (data, len);
+    g_free (data);
+    lua_pushfstring (lua, "enc:%s", b64);
+    g_free (b64);
+    return 1;
+}
+
+/** @lua mc.util.password_decode(text, salt?) -> string @mutation no
+ * @summary The password of mc.util.password_encode with the same salt; a text without "enc:"
+ * is a password as it is and comes back as it is. */
+static int
+mc_lua_util_password_decode (lua_State *lua)
+{
+    const char *text = luaL_checkstring (lua, 1);
+    const char *salt = luaL_optstring (lua, 2, NULL);
+    guchar *data;
+    gsize len = 0;
+
+    if (strncmp (text, "enc:", 4) != 0)
+    {
+        lua_pushvalue (lua, 1);
+        return 1;
+    }
+    data = g_base64_decode (text + 4, &len);
+    if (data == NULL)
+        len = 0;
+    mc_lua_password_xor (data, len, salt);
+    lua_pushlstring (lua, (const char *) data, len);
+    g_free (data);
+    return 1;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 /** @lua mc.tty.info(section?) -> table|nil, error? @capability tty @mutation no
  * @summary What the terminal shows and what the skin paints a section with.  The section is
  * named the way the skin names it ("editor", "dialog"); the default is the core.  Returns
@@ -4737,6 +4814,13 @@ mc_lua_install_api (mc_lua_package_t *package)
     lua_pushcfunction (lua, mc_lua_tty_info);
     lua_setfield (lua, -2, "info");
     lua_setfield (lua, -2, "tty");
+
+    lua_createtable (lua, 0, 2);
+    lua_pushcfunction (lua, mc_lua_util_password_encode);
+    lua_setfield (lua, -2, "password_encode");
+    lua_pushcfunction (lua, mc_lua_util_password_decode);
+    lua_setfield (lua, -2, "password_decode");
+    lua_setfield (lua, -2, "util");
 
     lua_createtable (lua, 0, 1);
     lua_pushcfunction (lua, mc_lua_process_run);

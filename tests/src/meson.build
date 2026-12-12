@@ -18,4 +18,5 @@ if have_terminal
 endif
 if have_gmodule
   subdir('viewer')
+  subdir('http')
 endif

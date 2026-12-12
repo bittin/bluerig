@@ -165,6 +165,17 @@ tabset_show_current (WTabset *t)
 {
     if (t->current < 0)
         return;
+    if (t->vertical)
+    {
+        const int lines = MAX (WIDGET (t)->rect.lines, 1);
+
+        if (t->current < t->first)
+            t->first = t->current;
+        else if (t->current >= t->first + lines)
+            t->first = t->current - lines + 1;
+        t->first = MAX (t->first, 0);
+        return;
+    }
     if (!tabset_overflow (t))
     {
         t->first = 0;
@@ -239,6 +250,72 @@ tabset_choose (WTabset *t, int index)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/**
+ * Draw a tab where the cursor is: "[ Name note ]", @color, the hotkey in @hot.
+ */
+static void
+tabset_draw_tab (const tabset_tab_t *tab, int color, int hot)
+{
+    tty_setcolor (color);
+    tty_print_string ("[ ");
+    tty_print_string (tab->label.start);
+    if (tab->label.hotkey != NULL)
+    {
+        tty_setcolor (hot);
+        tty_print_string (tab->label.hotkey);
+        tty_setcolor (color);
+    }
+    if (tab->label.end != NULL)
+        tty_print_string (tab->label.end);
+    if (tab->note != NULL && *tab->note != '\0')
+    {
+        tty_print_char (' ');
+        tty_print_string (tab->note);
+    }
+    tty_print_string (" ]");
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * Draw a column of tabs, a tab a line from the first seen.
+ */
+static void
+tabset_draw_vertical (WTabset *t)
+{
+    Widget *w = WIDGET (t);
+    const int *colors = widget_get_colors (w);
+    const gboolean focused = widget_get_state (w, WST_FOCUSED);
+    int line;
+
+    tabset_show_current (t);
+    for (line = 0; line < w->rect.lines; line++)
+    {
+        const int i = t->first + line;
+
+        if (!t->transparent)
+        {
+            tty_setcolor (colors[DLG_COLOR_NORMAL]);
+            tty_draw_hline (w->rect.y + line, w->rect.x, ' ', w->rect.cols);
+        }
+        if (i < (int) t->tabs->len)
+        {
+            const gboolean current = i == t->current;
+            const int color = current
+                ? colors[focused ? DLG_COLOR_SELECTED_FOCUS : DLG_COLOR_SELECTED_NORMAL]
+                : colors[DLG_COLOR_NORMAL];
+
+            widget_gotoyx (w, line, 0);
+            tabset_draw_tab (tabset_tab (t, i), color,
+                             current ? color : colors[DLG_COLOR_HOT_NORMAL]);
+        }
+    }
+    if (focused && t->current >= t->first)
+        widget_gotoyx (w, t->current - t->first, 2);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static void
 tabset_draw (WTabset *t)
 {
@@ -248,6 +325,11 @@ tabset_draw (WTabset *t)
     int left, width, x;
     guint i;
 
+    if (t->vertical)
+    {
+        tabset_draw_vertical (t);
+        return;
+    }
     if (!tabset_overflow (t))
         t->scrolled = FALSE;
     if (!t->scrolled)
@@ -283,23 +365,7 @@ tabset_draw (WTabset *t)
         if (x + tab_width > left + width)
             break;
         widget_gotoyx (w, 0, x);
-        tty_setcolor (color);
-        tty_print_string ("[ ");
-        tty_print_string (tab->label.start);
-        if (tab->label.hotkey != NULL)
-        {
-            tty_setcolor (hot);
-            tty_print_string (tab->label.hotkey);
-            tty_setcolor (color);
-        }
-        if (tab->label.end != NULL)
-            tty_print_string (tab->label.end);
-        if (tab->note != NULL && *tab->note != '\0')
-        {
-            tty_print_char (' ');
-            tty_print_string (tab->note);
-        }
-        tty_print_string (" ]");
+        tabset_draw_tab (tab, color, hot);
         x += tab_width;
         if (t->gap > 0 && i + 1 < t->tabs->len)
         {
@@ -337,14 +403,19 @@ tabset_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *da
         return MSG_NOT_HANDLED;
 
     case MSG_KEY:
-        switch (parm)
+        // the keys of the direction of the tabs; the others are the owner's
+        if (parm == (t->vertical ? KEY_UP : KEY_LEFT))
         {
-        case KEY_LEFT:
             tabset_choose (t, t->current - 1);
             return MSG_HANDLED;
-        case KEY_RIGHT:
+        }
+        if (parm == (t->vertical ? KEY_DOWN : KEY_RIGHT))
+        {
             tabset_choose (t, t->current + 1);
             return MSG_HANDLED;
+        }
+        switch (parm)
+        {
         case KEY_HOME:
             tabset_choose (t, 0);
             return MSG_HANDLED;
@@ -356,13 +427,19 @@ tabset_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *da
         }
 
     case MSG_CURSOR:
-    {
-        // on the name of the current tab; at the start when it is not seen, inside the widget
-        const int x = tabset_tab_x (t, MAX (t->current, 0));
+        if (t->vertical)
+        {
+            widget_gotoyx (w, MAX (t->current - t->first, 0), 2);
+            return MSG_HANDLED;
+        }
+        else
+        {
+            // on the name of the current tab; at the start when it is not seen, inside the widget
+            const int x = tabset_tab_x (t, MAX (t->current, 0));
 
-        widget_gotoyx (w, 0, x >= 0 ? MIN (x + 2, w->rect.cols - 1) : 0);
-        return MSG_HANDLED;
-    }
+            widget_gotoyx (w, 0, x >= 0 ? MIN (x + 2, w->rect.cols - 1) : 0);
+            return MSG_HANDLED;
+        }
 
     case MSG_DRAW:
         tabset_draw (t);
@@ -384,7 +461,14 @@ tabset_mouse_callback (Widget *w, mouse_msg_t msg, mouse_event_t *event)
 {
     WTabset *t = TABSET (w);
 
-    if (msg == MSG_MOUSE_DOWN)
+    if (msg == MSG_MOUSE_DOWN && t->vertical)
+    {
+        const int index = tabset_tab_at_line (t, event->y);
+
+        if (index >= 0 && event->x < tabset_tab_width (tabset_tab (t, index)))
+            tabset_choose (t, index);
+    }
+    else if (msg == MSG_MOUSE_DOWN)
     {
         const int index = tabset_tab_at (t, event->x);
 
@@ -611,6 +695,67 @@ tabset_tab_at (const WTabset *t, int x)
             return i;
     }
     return -1;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * Make the tabs a column, a tab a line, or a row again.
+ *
+ * The owner gives the widget its lines; a column scrolls to its current tab when there are more
+ * tabs than lines.
+ *
+ * @param t WTabset object
+ * @param vertical TRUE for a column
+ */
+void
+tabset_set_vertical (WTabset *t, gboolean vertical)
+{
+    t->vertical = vertical;
+    t->first = 0;
+    t->scrolled = FALSE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * Get the width of the widest tab, the width a column of them needs.
+ *
+ * @param t WTabset object
+ *
+ * @return columns
+ */
+int
+tabset_get_width (const WTabset *t)
+{
+    int width = 0;
+    guint i;
+
+    for (i = 0; i < t->tabs->len; i++)
+        width = MAX (width, tabset_tab_width (tabset_tab (t, (int) i)));
+    return width;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/**
+ * Get the tab drawn on a line of a column.
+ *
+ * @param t WTabset object
+ * @param y line from the top of the widget
+ *
+ * @return index of the tab, -1 for none
+ */
+int
+tabset_tab_at_line (const WTabset *t, int y)
+{
+    const int i = t->first + y;
+
+    if (!t->vertical || y < 0 || y >= WIDGET (t)->rect.lines || i >= (int) t->tabs->len)
+        return -1;
+    return i;
 }
 
 /* --------------------------------------------------------------------------------------------- */

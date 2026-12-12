@@ -265,6 +265,65 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+START_TEST (test_a_text_to_be_read_is_never_changed)
+{
+    WTextArea *area;
+    char *text;
+
+    area = area_new ("alpha\nbeta");
+    textarea_set_read_only (area, TRUE);
+    ck_assert (!widget_get_options (WIDGET (area), WOP_IS_INPUT));
+    cursor_at (area, 0, 2);
+
+    // a letter is not its key: it may be the hotkey of a widget
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, 'x', NULL), MSG_NOT_HANDLED);
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, KEY_BACKSPACE, NULL), MSG_NOT_HANDLED);
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, KEY_DC, NULL), MSG_NOT_HANDLED);
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, '\n', NULL), MSG_NOT_HANDLED);
+    text = textarea_get_text (area);
+    ck_assert_str_eq (text, "alpha\nbeta");
+    g_free (text);
+
+    // the cursor goes on moving in it
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, KEY_DOWN, NULL), MSG_HANDLED);
+    ck_assert_int_eq (area->line, 1);
+
+    textarea_set_read_only (area, FALSE);
+    ck_assert (widget_get_options (WIDGET (area), WOP_IS_INPUT));
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, 'x', NULL), MSG_HANDLED);
+
+    area_free (area);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+START_TEST (test_a_placeholder_is_never_the_text)
+{
+    WTextArea *area;
+    char *text;
+
+    area = area_new ("");
+    textarea_set_placeholder (area, "?? status == 200\n>> token = json $.token");
+    ck_assert_str_eq (area->placeholder, "?? status == 200\n>> token = json $.token");
+    text = textarea_get_text (area);
+    ck_assert_str_eq (text, "");
+    g_free (text);
+
+    // the first character typed is the text, the placeholder no part of it
+    ck_assert_int_eq (send_message (area, NULL, MSG_KEY, 'x', NULL), MSG_HANDLED);
+    text = textarea_get_text (area);
+    ck_assert_str_eq (text, "x");
+    g_free (text);
+
+    textarea_set_placeholder (area, NULL);
+    ck_assert_ptr_null (area->placeholder);
+    widget_destroy (WIDGET (area));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -286,6 +345,8 @@ main (void)
     tcase_add_test (tc_core, test_a_mark_of_no_width_holds_nothing);
     tcase_add_test (tc_core, test_the_mark_goes_away_when_it_is_turned_off);
     tcase_add_test (tc_core, test_the_mark_counts_characters_not_bytes);
+    tcase_add_test (tc_core, test_a_text_to_be_read_is_never_changed);
+    tcase_add_test (tc_core, test_a_placeholder_is_never_the_text);
 
     ret = mctest_run_all (tc_core);
 

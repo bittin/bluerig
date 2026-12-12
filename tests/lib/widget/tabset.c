@@ -1,5 +1,5 @@
 /*
-   lib/widget - tests for WTabset, a row of tabs
+   lib/widget - tests for WTabset, a row or a column of tabs
 
    Copyright (C) 2026
    Free Software Foundation, Inc.
@@ -186,6 +186,45 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* A column: a tab a line, Up and Down go from tab to tab, the column scrolls to the current one */
+START_TEST (test_tabset_vertical)
+{
+    WTabset *t = new_tabset (20);
+
+    tabset_set_vertical (t, TRUE);
+    widget_set_size (WIDGET (t), 0, 0, 4, 20);
+    // the widest tab, "[ Headers ]"
+    ck_assert_int_eq (tabset_get_width (t), 11);
+
+    ck_assert_int_eq (tabset_tab_at_line (t, 0), 0);
+    ck_assert_int_eq (tabset_tab_at_line (t, 3), 3);
+    ck_assert_int_eq (tabset_tab_at_line (t, 4), -1);
+
+    // Left and Right are the owner's, Up at the first tab does nothing
+    ck_assert_int_eq (send_message (t, NULL, MSG_KEY, KEY_RIGHT, NULL), MSG_NOT_HANDLED);
+    ck_assert_int_eq (send_message (t, NULL, MSG_KEY, KEY_UP, NULL), MSG_HANDLED);
+    ck_assert_int_eq (notified, 0);
+    send_message (t, NULL, MSG_KEY, KEY_DOWN, NULL);
+    ck_assert_int_eq (tabset_get_current (t), 1);
+    ck_assert_int_eq (notified_tab, 1);
+
+    // fewer lines than tabs: the column scrolls to the current tab
+    widget_set_size (WIDGET (t), 0, 0, 2, 20);
+    send_message (t, NULL, MSG_KEY, KEY_END, NULL);
+    widget_draw (WIDGET (t));
+    ck_assert_int_eq (tabset_tab_at_line (t, 1), 3);
+    ck_assert_int_eq (tabset_tab_at_line (t, 0), 2);
+
+    // a row again
+    tabset_set_vertical (t, FALSE);
+    ck_assert_int_eq (tabset_tab_at_line (t, 0), -1);
+
+    widget_destroy (WIDGET (t));
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -197,6 +236,7 @@ main (void)
     tcase_add_test (tc_core, test_tabset_keys);
     tcase_add_test (tc_core, test_tabset_columns);
     tcase_add_test (tc_core, test_tabset_arrows);
+    tcase_add_test (tc_core, test_tabset_vertical);
 
     return mctest_run_all (tc_core);
 }

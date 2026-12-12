@@ -98,6 +98,7 @@ static char *mc_args__git_reword = NULL;
 
 /* --query */
 static gboolean mc_args__query = FALSE;
+static char *mc_args__rest_dir = NULL;
 
 static GOptionGroup *main_group;
 
@@ -179,6 +180,17 @@ static const GOptionEntry argument_main_table[] = {
             "what to connect to, or PostgreSQL by libpq, MC_QUERY_KIND=postgres and PGHOST, "
             "PGDATABASE, PGSERVICE and the like"),
         NULL,
+    },
+
+    // the REST client: the requests of the .http files of a directory, in its own screen
+    {
+        "rest",
+        'R',
+        G_OPTION_FLAG_IN_MAIN,
+        G_OPTION_ARG_FILENAME,
+        &mc_args__rest_dir,
+        N_ ("Opens the REST client on the .http files of that directory"),
+        N_ ("<directory>"),
     },
 
     // the git plugin, for a panel of git in mc: the window Git and the editor gone with it
@@ -707,6 +719,28 @@ mc_setup_query_by_args (GError **mcerror)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* --rest: the REST client on the .http files of the directory: its windows open when the editor
+   starts, the directory the startup option "rest" */
+static gboolean
+mc_setup_rest_by_args (GError **mcerror)
+{
+    char *dir;
+
+    if (mc_args__rest_dir == NULL)
+        return TRUE;
+    dir = g_canonicalize_filename (mc_args__rest_dir, NULL);
+    g_free (mc_args__rest_dir);
+    mc_args__rest_dir = dir;
+    if (!g_file_test (dir, G_FILE_TEST_IS_DIR))
+    {
+        mc_propagate_error (mcerror, 0, _ ("%s: no such directory\n"), dir);
+        return FALSE;
+    }
+    edit_set_startup_option ("rest", dir);
+    return TRUE;
+}
+
+/* --------------------------------------------------------------------------------------------- */
 /*** public functions ****************************************************************************/
 /* --------------------------------------------------------------------------------------------- */
 
@@ -854,6 +888,9 @@ mc_setup_by_args (int argc, char **argv, GError **mcerror)
         return FALSE;
 
     if (!mc_setup_query_by_args (mcerror))
+        return FALSE;
+
+    if (!mc_setup_rest_by_args (mcerror))
         return FALSE;
 
     return TRUE;

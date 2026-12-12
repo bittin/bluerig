@@ -38,6 +38,7 @@ Suggests:        libX11
 Suggests:        aspell
 Suggests:        hunspell
 Suggests:        ctags
+Suggests:        libcurl
 
 %description
 bluerig is a terminal IDE that continues cooledit by Paul Sheer.  Its editor

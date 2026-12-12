@@ -124,6 +124,9 @@ cb_ret_t dlg_default_callback (Widget *w, Widget *sender, widget_msg_t msg, int 
 void dlg_default_mouse_callback (Widget *w, mouse_msg_t msg, mouse_event_t *event);
 
 void dlg_close (WDialog *h);
+/* The dialog a widget is in: its owner, or the owner of the group it is in, a window of the
+   editor for one */
+WDialog *widget_get_dialog (const Widget *w);
 
 /* --------------------------------------------------------------------------------------------- */
 /*** inline functions ****************************************************************************/

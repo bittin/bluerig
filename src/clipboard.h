@@ -32,6 +32,8 @@ gboolean clipboard_file_from_ext_clip (const gchar *event_group_name, const gcha
 
 gboolean clipboard_text_to_file (const gchar *event_group_name, const gchar *event_name,
                                  gpointer init_data, gpointer data);
+gboolean clipboard_private_text_to_file (const gchar *event_group_name, const gchar *event_name,
+                                         gpointer init_data, gpointer data);
 gboolean clipboard_text_from_file (const gchar *event_group_name, const gchar *event_name,
                                    gpointer init_data, gpointer data);
 
