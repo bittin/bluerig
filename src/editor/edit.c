@@ -5594,19 +5594,11 @@ edit_execute_cmd (WEdit *edit, long command, int char_for_insertion)
 #endif
 
     case CK_Date:
-        (void) edit_runtime_invoke_action ("insert-datetime");
-        break;
     case CK_ParagraphFormat:
-        (void) edit_runtime_invoke_action ("format-paragraph");
-        break;
     case CK_Sort:
-        (void) edit_runtime_invoke_action ("sort-selection");
-        break;
     case CK_ExternalCommand:
-        (void) edit_runtime_invoke_action ("insert-command-output");
-        break;
     case CK_InsertLiteral:
-        (void) edit_runtime_invoke_action ("insert-literal");
+        (void) edit_runtime_invoke_command (command);
         break;
     case CK_Goto:
         edit_goto_cmd (edit);

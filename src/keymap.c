@@ -333,6 +333,11 @@ static const global_keymap_ini_t default_editor_keymap[] = {
     { "FilterToggle", "alt-s" },
     { "FilterWord", "alt-shift-s" },
     { "ExtendedKeyMap", "ctrl-x" },
+    // scripts of Lua run by commands of the editor
+    { "Sort", "alt-t" },
+    { "ParagraphFormat", "alt-p" },
+    { "ExternalCommand", "alt-u" },
+    { "InsertLiteral", "ctrl-q" },
     {
         NULL,
         NULL,

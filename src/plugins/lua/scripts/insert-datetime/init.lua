@@ -9,7 +9,6 @@ end
 mc.macro {
     id = "insert-datetime",
     area = "editor",
-    key = "Ctrl-d",
     description = "Insert formatted date and time",
     menu = {
         path = "Format",

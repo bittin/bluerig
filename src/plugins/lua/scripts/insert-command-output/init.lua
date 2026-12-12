@@ -10,7 +10,6 @@ end
 mc.macro {
     id = "insert-command-output",
     area = "editor",
-    key = "Alt-u",
     description = "Insert command output",
     menu = {
         path = "Format",

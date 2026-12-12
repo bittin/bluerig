@@ -32,6 +32,7 @@
 
 #include "src/editor/editwidget.h"  // struct WEdit
 #include "src/events_init.h"
+#include "src/keymap.h"
 #include "src/runtime-host.h"
 
 /* --------------------------------------------------------------------------------------------- */
@@ -293,6 +294,45 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* the keys of the scripts bluerig ships are those of the keymap: the menu shows them, the user
+   gives Ctrl-Q to another action and F12 to the script; Ctrl-D is Delete */
+START_TEST (test_shipped_keys)
+{
+    char *path = g_build_filename (home, ".config", "bluerig", "keymap.ini", (char *) NULL);
+    int i;
+
+    key (KEY_F (9));
+    key (KEY_DOWN);
+    for (i = 0; i < 12 && !shown ("Insert literal..."); i++)
+        key (KEY_RIGHT);
+    ck_shown ("Insert literal...");
+    ck_assert (shown ("Ctrl-q") || shown ("Ctrl-Q"));
+    key (KEY_F (10));
+
+    type ("abc");
+    key (KEY_HOME);
+    key (XCTRL ('d'));
+    ck_text ("bc");
+
+    ck_assert (g_file_set_contents (
+        path, "[editor]\nInsertLiteral=f12\nSaveAs=\nDeleteLine=ctrl-q\n", -1, NULL));
+    g_free (path);
+    keymap_save_old_maps ();
+    keymap_free ();
+    keymap_load (TRUE);
+    keymap_refresh_widgets ();
+
+    key (XCTRL ('q'));
+    ck_text ("");
+    answer ("Insert literal", "U+0041" T_ENTER);
+    key (KEY_F (12));
+    ck_assert (answered ());
+    ck_text ("A");
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 /* the lines selected, sorted */
 START_TEST (test_sort)
 {
@@ -443,6 +483,7 @@ main (void)
     tcase_add_test (tc_core, test_error);
     tcase_add_test (tc_core, test_screen);
     tcase_add_test (tc_core, test_shipped);
+    tcase_add_test (tc_core, test_shipped_keys);
     tcase_add_test (tc_core, test_sort);
 
     return mctest_run_all (tc_core);

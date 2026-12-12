@@ -143,6 +143,9 @@ keys may be written in any case, but a letter after `Alt` or alone keeps its
 own: a terminal tells `Alt-u` from `Alt-U`, which is `Alt-Shift-u` and may be
 written so, and the keymap gives them commands of their own.  After `Ctrl` a
 letter is the same key in either case.
+The key of a macro goes before the keymap of the editor: while the script is on,
+the user cannot give that key to another action.  The scripts bluerig ships that
+have an action in the keymap, `Sort` or `InsertLiteral`, name no key of their own.
 The matching macro with the greatest priority runs; equal priorities retain
 script load and registration order.  A macro consumes its key by default.
 Return `false` or `mc.PASS` to allow normal editor processing to continue.
