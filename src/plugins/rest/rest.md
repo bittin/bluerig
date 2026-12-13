@@ -69,6 +69,10 @@ changes it, Del or F8 deletes it, Space switches it on and off. A row switched
 off stays in the file and is not sent. The values of the tables are encoded
 as they go: *A&B* is sent as one value.
 
+An asterisk in the title of the window marks a request that is changed and
+not saved. The client asks whether to save it when another request is chosen,
+the window is closed or the editor is quit.
+
 While a field of several lines is open in the editor, it is read only in the
 window and takes the text each time the file is saved.
 

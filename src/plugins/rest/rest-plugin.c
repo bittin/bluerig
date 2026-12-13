@@ -39,7 +39,10 @@
  *    open          make the windows, or show them; the script hears "open" with the directory
  *    set_tree      rows, a list of { id, parent, label, method }; title
  *    set_request   the request, as rest_window_set_request () takes it; params, headers and form
- *                  lists of { on, name, value }
+ *                  lists of { on, name, value }; unsaved: its file has it otherwise
+ *    leave         -> answer: another request is about to be shown.  "clean", nothing to save; else
+ *                  the user is asked: "save", to be done by the script, "discard", "cancel"
+ *    modified      -> modified: whether the request has changes not in its file
  *    get_request   -> the request of the window, its pairs a(bss)
  *    set_body      window, name, text: the window of the viewer of the body of the response,
  *                  and the body; F4 there opens the text in a file of that name in the editor
@@ -547,6 +550,7 @@ rest_edit_saved (rest_t *r, const char *path)
     textarea_set_text (area, text);
     g_free (text);
     widget_draw (WIDGET (area));
+    rest_window_update_modified (r->request);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -595,6 +599,41 @@ rest_request_event (rest_window_t *rw, rest_event_t event, WTextArea *area, void
     default:
         break;
     }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* What to do with the changes of the request in the window: "clean" when it has none, else "save",
+   "discard" or "cancel", as the user says */
+static const char *
+rest_ask_unsaved (rest_window_t *rw)
+{
+    char *text;
+    int answer;
+
+    if (rw == NULL || !rest_window_modified (rw))
+        return "clean";
+    text = g_strdup_printf (_ ("The request \"%s\" was changed.\nSave it?"),
+                            rw->title != NULL ? rw->title : _ ("REST request"));
+    answer =
+        query_dialog (_ ("REST client"), text, D_NORMAL, 3, _ ("&Yes"), _ ("&No"), _ ("&Cancel"));
+    g_free (text);
+    return answer == 0 ? "save" : answer == 1 ? "discard" : "cancel";
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* Whether the window of the request may go: its changes saved, or not wanted */
+static gboolean
+rest_request_leave (rest_window_t *rw, void *data)
+{
+    const char *answer = rest_ask_unsaved (rw);
+
+    if (strcmp (answer, "save") != 0)
+        return strcmp (answer, "cancel") != 0;
+    // the script saves it, and shows it saved
+    rest_emit ((rest_t *) data, "save", rw->id, rest_window_get_request (rw));
+    return !rest_window_modified (rw);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -788,6 +827,7 @@ rest_open (rest_t *r)
     {
         r->request = rest_window_new (&area);
         r->request->event = rest_request_event;
+        r->request->leave = rest_request_leave;
         r->request->destroyed = rest_request_destroyed;
         r->request->data = r;
         host->window_add (host, r->request);
@@ -837,6 +877,12 @@ rest_close (rest_t *r)
 {
     mc_editor_host_t *host = r->host;
 
+    if (r->request != NULL)
+    {
+        if (!rest_request_leave (r->request, r))
+            return;
+        r->request->leave = NULL;  // asked already
+    }
     // the windows of the response are the script's
     rest_emit (r, "close", NULL, NULL);
     if (r->tree != NULL)
@@ -1136,6 +1182,18 @@ rest_call (void *data, const char *method, GVariant *args, GError **error)
         g_free (text);
         return g_variant_dict_end (&dict);
     }
+    if (strcmp (method, "leave") == 0 || strcmp (method, "modified") == 0)
+    {
+        GVariantDict dict;
+
+        g_variant_dict_init (&dict, NULL);
+        if (*method == 'l')
+            g_variant_dict_insert (&dict, "answer", "s", rest_ask_unsaved (r->request));
+        else
+            g_variant_dict_insert (&dict, "modified", "b",
+                                   r->request != NULL && rest_window_modified (r->request));
+        return g_variant_dict_end (&dict);
+    }
     if (strcmp (method, "get_request") == 0)
         return rest_get_request (r);
     if (args != NULL && strcmp (method, "show_file") == 0)
@@ -1207,6 +1265,16 @@ rest_startup (void *data)
     g_ptr_array_free (empty, TRUE);
     if (r->request != NULL)
         r->host->window_show (r->host, r->request);
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+static gboolean
+rest_plugin_ok_to_quit (void *plugin_data)
+{
+    rest_t *r = (rest_t *) plugin_data;
+
+    return r->request == NULL || rest_request_leave (r->request, r);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -1335,6 +1403,7 @@ static const mc_editor_plugin_t rest_plugin = {
     .handle_key = rest_plugin_key,
     .handle_event = rest_plugin_event,
     .on_file_close = rest_plugin_file_close,
+    .ok_to_quit = rest_plugin_ok_to_quit,
     .help_file = REST_HELP_FILE,
     .help_node = "rest-client",
     .summary = N_ ("The windows of the REST client: the request and the collections"),

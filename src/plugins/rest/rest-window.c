@@ -537,10 +537,11 @@ rest_window_command (rest_window_t *rw, long command)
 /* --------------------------------------------------------------------------------------------- */
 
 /* The title of the window, NULL for the default */
-static const char *
+static char *
 rest_window_title_text (const rest_window_t *rw)
 {
-    return rw->title != NULL ? rw->title : _ ("REST request");
+    return g_strconcat (rw->starred ? "* " : "", rw->title != NULL ? rw->title : _ ("REST request"),
+                        (char *) NULL);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -608,7 +609,7 @@ rest_window_draw_frame (rest_window_t *rw)
     const Widget *w = CONST_WIDGET (rw);
     const gboolean active = widget_get_state (w, WST_FOCUSED);
     const int color = edit_window_frame_color (win, active);
-    const char *title = rest_window_title_text (rw);
+    char *title = rest_window_title_text (rw);
     int row;
 
     // all of it: the widgets leave gaps, and a fullscreen window has no frame over its edges
@@ -654,6 +655,7 @@ rest_window_draw_frame (rest_window_t *rw)
             rest_window_draw_busy (rw, cols - str_term_width1 (title));
         }
     }
+    g_free (title);
     rest_window_draw_lines (rw, color);
     edit_window_draw_icons (win, color);
 }
@@ -844,7 +846,7 @@ rest_window_key (rest_window_t *rw, int key)
 /* --------------------------------------------------------------------------------------------- */
 
 static cb_ret_t
-rest_window_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data)
+rest_window_handle (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data)
 {
     rest_window_t *rw = (rest_window_t *) w;
 
@@ -907,11 +909,27 @@ rest_window_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, voi
         g_free (rw->title);
         g_free (rw->id);
         g_free (rw->dir);
+        if (rw->saved != NULL)
+            g_variant_unref (rw->saved);
+        rw->saved = NULL;
         return group_default_callback (w, sender, msg, parm, data);
 
     default:
         return group_default_callback (w, sender, msg, parm, data);
     }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* What the user does may change the request: its title says so */
+static cb_ret_t
+rest_window_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data)
+{
+    const cb_ret_t ret = rest_window_handle (w, sender, msg, parm, data);
+
+    if (msg == MSG_KEY || msg == MSG_PASTE || msg == MSG_ACTION || msg == MSG_NOTIFY)
+        rest_window_update_modified ((rest_window_t *) w);
+    return ret;
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -937,9 +955,7 @@ rest_window_set_state (Widget *w, widget_state_t state, gboolean enable)
 static char *
 rest_window_title (const WEditWindow *win)
 {
-    const rest_window_t *rw = (const rest_window_t *) win;
-
-    return g_strdup (rw->title != NULL ? rw->title : _ ("REST request"));
+    return rest_window_title_text ((const rest_window_t *) win);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -947,8 +963,11 @@ rest_window_title (const WEditWindow *win)
 static gboolean
 rest_window_close (WEditWindow *win)
 {
+    rest_window_t *rw = (rest_window_t *) win;
     WDialog *dialog = DIALOG (WIDGET (win)->owner);
 
+    if (rw->leave != NULL && !rw->leave (rw, rw->data))
+        return FALSE;
     edit_window_destroy (win);
     widget_draw (WIDGET (dialog));
     return TRUE;
@@ -1547,7 +1566,8 @@ rest_window_get_request (rest_window_t *rw)
  *
  * @param rw      the window
  * @param request a{sv} as rest_window_get_request () gives it, and dir: the directory of the
- *                .http file, which the dialog of the file of the body starts at
+ *                .http file, which the dialog of the file of the body starts at; unsaved: TRUE for
+ *                a request with changes its file has not
  */
 void
 rest_window_set_request (rest_window_t *rw, GVariant *request)
@@ -1623,8 +1643,60 @@ rest_window_set_request (rest_window_t *rw, GVariant *request)
     g_free (s);
     rest_window_set_version (rw, MAX (at, 0));
 
+    if (!g_variant_dict_lookup (&dict, "unsaved", "b", &b))
+        b = FALSE;
+    rw->unsaved = b;
+    if (rw->saved != NULL)
+        g_variant_unref (rw->saved);
+    rw->saved = g_variant_ref_sink (rest_window_get_request (rw));
+    rw->starred = b;
+
     g_variant_dict_clear (&dict);
     widget_draw (WIDGET (rw));
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+gboolean
+rest_window_modified (rest_window_t *rw)
+{
+    GVariant *now;
+    GVariantIter iter;
+    const char *key;
+    GVariant *value;
+    gboolean modified = FALSE;
+
+    if (rw->unsaved)
+        return TRUE;
+    if (rw->saved == NULL)
+        return FALSE;
+    now = g_variant_ref_sink (rest_window_get_request (rw));
+    g_variant_iter_init (&iter, rw->saved);
+    while (!modified && g_variant_iter_next (&iter, "{&sv}", &key, &value))
+    {
+        GVariant *v = g_variant_lookup_value (now, key, NULL);
+
+        modified = v == NULL || !g_variant_equal (v, value);
+        if (v != NULL)
+            g_variant_unref (v);
+        g_variant_unref (value);
+    }
+    g_variant_unref (now);
+    return modified;
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+void
+rest_window_update_modified (rest_window_t *rw)
+{
+    const gboolean modified = rest_window_modified (rw);
+
+    if (modified == rw->starred)
+        return;
+    rw->starred = modified;
+    if (widget_get_state (WIDGET (rw), WST_VISIBLE))
+        widget_draw (WIDGET (rw));
 }
 
 /* --------------------------------------------------------------------------------------------- */

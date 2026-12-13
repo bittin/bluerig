@@ -27,13 +27,11 @@
 #include "tests/mctest.h"
 
 #include "tests/screen/editor.h"
-
-#include "lib/extension-runtime.h"
+#include "tests/screen/lua.h"
 
 #include "src/editor/editwidget.h"  // struct WEdit
 #include "src/events_init.h"
 #include "src/keymap.h"
-#include "src/runtime-host.h"
 
 /* --------------------------------------------------------------------------------------------- */
 
@@ -48,24 +46,6 @@ text_of_editor (void)
     for (i = 0; i < e->buffer.size; i++)
         g_string_append_c (s, (char) edit_buffer_get_byte (&e->buffer, i));
     return g_string_free (s, FALSE);
-}
-
-/* --------------------------------------------------------------------------------------------- */
-
-/* @from copied to @to, written by its owner alone, as Lua takes a directory of scripts */
-static void
-copy_secure (const char *from, const char *to)
-{
-    const char *cp[] = { "cp", "-r", from, to, NULL };
-    const char *chmod[] = { "chmod", "-R", "go-w", to, NULL };
-    int status = -1;
-
-    ck_assert (g_spawn_sync (NULL, (char **) cp, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL,
-                             &status, NULL));
-    ck_assert_int_eq (status, 0);
-    ck_assert (g_spawn_sync (NULL, (char **) chmod, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL,
-                             NULL, &status, NULL));
-    ck_assert_int_eq (status, 0);
 }
 
 /* --------------------------------------------------------------------------------------------- */
@@ -123,22 +103,8 @@ log_text (void)
 static void
 setup (void)
 {
-    GError *error = NULL;
-
     editor_setup ("text");
-    {
-        // a copy of the scripts bluerig ships: Lua takes no directory others may write to, and a
-        // tree checked out in a container may be one
-        char *copy = g_build_filename (home, "shipped", (char *) NULL);
-        char *modules = g_build_filename (home, "modules", (char *) NULL);
-
-        copy_secure (TEST_LUA_SCRIPTS_DIR, copy);
-        g_setenv ("MC_LUA_TEST_SYSTEM_SCRIPTS_DIR", copy, TRUE);
-        copy_secure (TEST_LUA_MODULES_DIR, modules);
-        g_setenv ("MC_LUA_TEST_SYSTEM_MODULES_DIR", modules, TRUE);
-        g_free (modules);
-        g_free (copy);
-    }
+    lua_shipped ();
     packages ();
     {
         char *log = g_build_filename (home, "log", (char *) NULL);
@@ -146,9 +112,7 @@ setup (void)
         g_setenv ("BLUERIG_LOG_FILE", log, TRUE);
         g_free (log);
     }
-    runtime_host_services_init ();
-    mc_runtime_plugins_set_directory_for_tests (TEST_LUA_RUNTIME_DIR);
-    ck_assert_msg (mc_runtime_plugins_load (&error), "%s", error != NULL ? error->message : "");
+    lua_load ();
     editor_start ();
     // what main () does once the scripts are loaded: from now on an error shows
     events_publish_runtime_startup ();

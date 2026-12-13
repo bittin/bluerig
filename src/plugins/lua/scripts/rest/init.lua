@@ -842,6 +842,9 @@ local function send(editor)
     -- a file of the REST client: the request in its window, its scripts run, the response in
     -- its windows, not in one of its own
     local of_ui = ui.select_at(path, line)
+    if of_ui == nil then
+        return
+    end
     local extra
     if of_ui then
         local herr

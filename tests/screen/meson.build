@@ -214,6 +214,25 @@ if lua.found()
     suite: 'screen',
   env: screen_env,
     timeout: 60)
+
+  # the REST client: its script over its windows, the plugin built in, and a service of the test
+  test('rest_client',
+    executable('rest_client', 'rest_client.c',
+      '../../src/plugins/rest/rest-plugin.c',
+      '../../src/plugins/rest/rest-window.c',
+      '../../src/plugins/rest/rest-pairs.c',
+      c_args: [screen_editor_c_args,
+        '-DTEST_LUA_RUNTIME_DIR="@0@"'.format(meson.project_build_root() / 'src' / 'plugins' / 'lua'),
+        '-DTEST_LUA_SCRIPTS_DIR="@0@"'.format(
+          meson.project_source_root() / 'src' / 'plugins' / 'lua' / 'scripts'),
+        '-DTEST_LUA_MODULES_DIR="@0@"'.format(
+          meson.project_source_root() / 'src' / 'plugins' / 'lua' / 'lib'),
+      ],
+      dependencies: [test_src_deps, terminal_dep]),
+    workdir: meson.current_build_dir(),
+    suite: 'screen',
+    env: screen_env,
+    timeout: 60)
 endif
 
 # the commands of the file of the editor: save, save as, sudo, blocks, goto, quit, undo history
