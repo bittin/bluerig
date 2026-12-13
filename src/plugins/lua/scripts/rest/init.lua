@@ -825,7 +825,8 @@ local function read_file_of(editor)
     return file
 end
 
-local request_hooks  -- the hooks of the scripts of a request, made below
+-- The scripts of the requests, made below
+local request_hooks, script_code, trust_scripts, load_scripts
 
 local function send(editor)
     local file = read_file_of(editor)
@@ -842,6 +843,9 @@ local function send(editor)
     -- a file of the REST client: the request in its window, its scripts run, the response in
     -- its windows, not in one of its own
     local of_ui = ui.select_at(path, line)
+    if of_ui == nil then
+        return
+    end
     local extra
     if of_ui then
         local herr
@@ -924,7 +928,14 @@ end
 local function run_next()
     while #run.queue > 0 do
         local request = table.remove(run.queue, 1)
-        local started, err = start(run.file, request, run.dir, run.path)
+        local code = run.scripts[request]
+        local started, err, extra
+        if code ~= nil then
+            extra, err = load_scripts(code)
+        end
+        if err == nil then
+            started, err = start(run.file, request, run.dir, run.path, extra)
+        end
         if started ~= nil then
             current = started
             mc.ui.status(string.format("%s: %s    %d to go, F5 stops", TITLE, started.label, #run.queue))
@@ -1415,12 +1426,29 @@ mc.macro {
         if file == nil then
             return mc.CONSUME
         end
-        local queue = {}
+        local queue, scripts, codes = {}, {}, {}
+        local path = editor:path()
+        local lines = httpfile.lines(editor:text() or "")
         for _, request in ipairs(file.requests) do
             queue[#queue + 1] = request
+            local code, cerr = script_code(path, request, httpfile.scripts(lines, request))
+            if cerr ~= nil then
+                mc.ui.message(TITLE, cerr)
+                return mc.CONSUME
+            end
+            if code ~= nil then
+                scripts[request] = code
+                codes[#codes + 1] = code
+            end
         end
-        local path = editor:path()
-        run = { queue = queue, file = file, dir = dir_of(path), path = path, results = {} }
+        -- asked before the first request goes, not in the middle of the run
+        local ok, terr = trust_scripts(codes)
+        if not ok then
+            mc.ui.message(TITLE, terr)
+            return mc.CONSUME
+        end
+        run = { queue = queue, file = file, dir = dir_of(path), path = path, results = {},
+                scripts = scripts }
         run_next()
         return mc.CONSUME
     end,
@@ -1749,9 +1777,9 @@ local function history_lines()
     return lines
 end
 
--- The hooks of the scripts of a request, once the user trusts them as they
--- are: nil when there are none; nil and why when they may not run
-function request_hooks(path, request, scripts)
+-- The scripts of a request as the code of a file of hooks: { name, key, text,
+-- hash }, nil when it has none; nil and why when it cannot be told
+function script_code(path, request, scripts)
     local pre, post = scripts.pre or "", scripts.post or ""
     if not pre:match("%S") and not post:match("%S") then
         return nil
@@ -1762,43 +1790,88 @@ function request_hooks(path, request, scripts)
     if sum == nil then
         return nil, tostring(err)
     end
-    local key = path .. "#" .. (request.name or tostring(request.line))
+    return { name = request.name, key = path .. "#" .. (request.name or tostring(request.line)),
+             text = text, hash = sum.sha256 }
+end
+
+local MAX_NAMED = 8  -- the requests named in the question, at most
+
+-- Whether the user trusts the scripts, a list of script_code(), as they are:
+-- asked once for all that are new or changed; false and why when not
+function trust_scripts(codes)
     local all = trusted()
-    if all[key] ~= sum.sha256 then
-        local r = mc.ui.dialog {
-            title = "Trust the scripts",
-            width = 70,
-            controls = {
-                { type = "label", text = "The scripts of " .. (request.name or "the request") .. "," },
-                { type = "label", text = "in the tab Scripts, are code of Lua that runs with your rights." },
-                { type = "label", text = "Trust them, as they are now? A change of them asks again." },
-                { type = "hbox", expand_x = true, controls = {
-                    { type = "spacer", expand_x = true },
-                    { id = "trust", type = "button", label = "&Trust" },
-                    { id = "cancel", type = "button", label = "&Cancel", default = true, cancel = true },
-                } },
-            },
-        }
-        if r == nil or r.button ~= "trust" then
-            return nil, "The scripts of the request are not trusted: nothing was sent"
-        end
-        if trust_file == nil then
-            return nil, "No place to keep what is trusted"
-        end
-        all[key] = sum.sha256
-        local ok, werr = write_file(trust_file, hooks.format_trust(all))
-        if not ok then
-            return nil, tostring(werr)
+    local new = {}
+    for _, code in ipairs(codes) do
+        if all[code.key] ~= code.hash then
+            new[#new + 1] = code
         end
     end
-    if loaded_hooks[sum.sha256] == nil then
-        local h, lerr = hooks.load(text, key)
+    if #new == 0 then
+        return true
+    end
+    local controls = {}
+    local function line(text)
+        controls[#controls + 1] = { type = "label", text = text }
+    end
+    if #new == 1 then
+        line("The scripts of " .. (new[1].name or "the request") .. ",")
+        line("in the tab Scripts, are code of Lua that runs with your rights.")
+    else
+        line("The scripts of " .. #new .. " requests are code of Lua that runs with your rights:")
+        for i = 1, math.min(#new, MAX_NAMED) do
+            line("  " .. (new[i].name or new[i].key:match("#([^#]*)$")))
+        end
+        if #new > MAX_NAMED then
+            line("  and " .. (#new - MAX_NAMED) .. " more")
+        end
+    end
+    line("Trust them, as they are now? A change of them asks again.")
+    controls[#controls + 1] = { type = "hbox", expand_x = true, controls = {
+        { type = "spacer", expand_x = true },
+        { id = "trust", type = "button", label = "&Trust" },
+        { id = "cancel", type = "button", label = "&Cancel", default = true, cancel = true },
+    } }
+    local r = mc.ui.dialog { title = "Trust the scripts", width = 70, controls = controls }
+    if r == nil or r.button ~= "trust" then
+        return false, "The scripts are not trusted: nothing was sent"
+    end
+    if trust_file == nil then
+        return false, "No place to keep what is trusted"
+    end
+    for _, code in ipairs(new) do
+        all[code.key] = code.hash
+    end
+    local ok, werr = write_file(trust_file, hooks.format_trust(all))
+    if not ok then
+        return false, tostring(werr)
+    end
+    return true
+end
+
+-- The hooks of scripts trusted; nil and why when they do not load
+function load_scripts(code)
+    if loaded_hooks[code.hash] == nil then
+        local h, err = hooks.load(code.text, code.key)
         if h == nil then
-            return nil, lerr
+            return nil, err
         end
-        loaded_hooks[sum.sha256] = h
+        loaded_hooks[code.hash] = h
     end
-    return loaded_hooks[sum.sha256]
+    return loaded_hooks[code.hash]
+end
+
+-- The hooks of the scripts of a request, once the user trusts them as they
+-- are: nil when there are none; nil and why when they may not run
+function request_hooks(path, request, scripts)
+    local code, err = script_code(path, request, scripts)
+    if code == nil then
+        return nil, err
+    end
+    local ok, why = trust_scripts({ code })
+    if not ok then
+        return nil, why
+    end
+    return load_scripts(code)
 end
 
 ui.attach {

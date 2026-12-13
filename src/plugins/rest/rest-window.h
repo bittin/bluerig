@@ -151,8 +151,14 @@ struct rest_window_t
 
     char *pasted;  // the command of curl, while REST_EVENT_CURL is told
 
+    GVariant *saved;   // the request as it was shown, to see what the user changed
+    gboolean unsaved;  // shown with changes its file has not: those of a command of curl
+    gboolean starred;  // the title says it is changed
+
     // what the user asks of it; @area the field of REST_EVENT_EDIT
     void (*event) (rest_window_t *rw, rest_event_t event, WTextArea *area, void *data);
+    // asked before the window closes: FALSE keeps it open
+    gboolean (*leave) (rest_window_t *rw, void *data);
     // told when the window is destroyed: its owner forgets it
     void (*destroyed) (rest_window_t *rw, void *data);
     void *data;
@@ -189,6 +195,10 @@ int rest_window_area_index (const rest_window_t *rw, const WTextArea *area);
 const char *rest_window_area_file (const rest_window_t *rw, int index);
 /* A field edited in the editor is read only till its window is closed */
 void rest_window_lock_area (rest_window_t *rw, int index, gboolean locked);
+/* Whether the request has changes that are not in its file */
+gboolean rest_window_modified (rest_window_t *rw);
+/* The title with the mark of a changed request, or without it, once that has changed */
+void rest_window_update_modified (rest_window_t *rw);
 /* A request sent and its response not come yet, or come */
 void rest_window_set_busy (rest_window_t *rw, gboolean busy);
 /* The wheel a step on, while a request goes */

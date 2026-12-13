@@ -102,6 +102,7 @@ typedef struct runtime_host_dialog_builder
     GPtrArray *fields;
     GArray *buttons;
     int next_action;
+    int default_action;  // of the default button; 0 for none
     gboolean want_tab;
 } runtime_host_dialog_builder_t;
 
@@ -1450,6 +1451,8 @@ runtime_host_dialog_add_button (runtime_host_dialog_builder_t *builder,
     button.action = control->cancel_button
         ? B_CANCEL
         : (control->default_button ? B_ENTER : builder->next_action++);
+    if (control->default_button)
+        builder->default_action = button.action;
     button.id = control->id;
     g_array_append_val (builder->buttons, button);
 
@@ -1630,11 +1633,34 @@ runtime_host_dialog_add_controls (runtime_host_dialog_builder_t *builder,
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* A question, with buttons and no fields, starts on its default button: Enter presses the button
+   with the focus, and that would be the first, whatever it does */
+static void
+runtime_host_dialog_focus_default (WGroup *g, const runtime_host_dialog_builder_t *builder)
+{
+    GList *l;
+
+    if (builder->default_action == 0 || builder->fields->len != 0)
+        return;
+    for (l = g->widgets; l != NULL; l = g_list_next (l))
+        // with no fields only the buttons take the focus
+        if (widget_is_focusable (CONST_WIDGET (l->data))
+            && BUTTON (l->data)->action == builder->default_action)
+        {
+            g->current = l;
+            break;
+        }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static cb_ret_t
 runtime_host_dialog_callback (Widget *w, Widget *sender, widget_msg_t msg, int parm, void *data)
 {
     runtime_host_dialog_builder_t *builder = runtime_host_active_dialog_builder;
 
+    if (msg == MSG_INIT && builder != NULL)
+        runtime_host_dialog_focus_default (GROUP (w), builder);
     if (msg == MSG_INIT && builder != NULL && builder->want_tab)
         widget_want_tab (w, TRUE);
     else if (msg == MSG_KEY && builder != NULL && builder->want_tab)
@@ -1715,6 +1741,8 @@ runtime_host_ui_dialog (const mc_runtime_dialog_t *dialog, mc_runtime_dialog_res
         g_ptr_array_new_with_free_func ((GDestroyNotify) runtime_host_dialog_field_free);
     builder.buttons = g_array_new (FALSE, TRUE, sizeof (runtime_host_dialog_button_t));
     builder.next_action = B_USER;
+    builder.default_action = 0;
+    builder.want_tab = FALSE;
     if (!runtime_host_dialog_add_controls (&builder, dialog->controls, dialog->controls_count,
                                            error))
         goto fail;

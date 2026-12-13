@@ -765,7 +765,36 @@ local function save(ui)
         show_tree()
         show_request()
         mc.ui.status("REST: saved in " .. f.name)
+        return true
     end
+end
+
+-- Another request is about to come into the window: the changes of the one
+-- there saved, or not wanted; false when the user stays with it, or it
+-- could not be saved
+local function leave()
+    local r = rest:call("leave", {})
+    local answer = r ~= nil and r.answer or "clean"
+    if answer == "save" then
+        return save(rest:call("get_request", {}) or {}) == true
+    end
+    return answer ~= "cancel"
+end
+
+-- leave() on the way to the request of id: its id after that, since a save
+-- may put another file among those of the directory; nil to stay
+local function leave_for(id)
+    local fi, ri = (id or ""):match("^(%d+):(%d+)$")
+    local f = fi and st.files[tonumber(fi)]
+    if not leave() then
+        return nil
+    end
+    for i, now in ipairs(st.files) do
+        if f ~= nil and now.path == f.path then
+            return i .. ":" .. ri
+        end
+    end
+    return nil
 end
 
 local function send(ui)
@@ -848,6 +877,7 @@ local function paste_curl(text)
         ui.body = req.body
     end
     ui.pre, ui.post, ui.checks = str(old.pre), str(old.post), str(old.checks)
+    ui.unsaved = true
     rest:call("set_request", ui)
     if #lost > 0 then
         mc.ui.message("REST", "Not carried over from the command of curl:\n" .. table.concat(lost, "\n"))
@@ -868,6 +898,15 @@ local function delete_request(id)
     end
     if not confirm("Delete", "Delete the request " .. (r.name or r.url) .. "?") then
         return
+    end
+    -- the window is empty after that: the changes of another request in it are not lost
+    if st.draft ~= nil or st.sel == nil or id ~= st.sel.file .. ":" .. st.sel.req then
+        id = leave_for(id)
+        f = id ~= nil and st.files[tonumber(id:match("^%d+"))] or nil
+        r = f and f.parsed.requests[tonumber(ri)]
+        if r == nil then
+            return
+        end
     end
     if read(f.path) ~= f.text then
         fresh_id(id)
@@ -908,6 +947,13 @@ local function on_event(args)
         -- the row of the tree is of the files as they were: changed since, the
         -- tree is made again and the request found in them as they are
         local id = fresh_id(args.id)
+        local m = rest:call("modified", {})
+        if id ~= nil and st.draft == nil and st.sel ~= nil and m ~= nil and m.modified
+            and id == st.sel.file .. ":" .. st.sel.req then
+            -- the one in the window, changed: it stays as it is
+            return
+        end
+        id = id ~= nil and leave_for(id) or nil
         if select_id(id) then
             st.draft = nil
             show_request()
@@ -933,6 +979,9 @@ local function on_event(args)
             rest:call("show_file", { path = f.path, line = r and r.line or 1 })
         end
     elseif what == "new" then
+        if not leave() then
+            return
+        end
         st.draft = nil
         new_request(args.id)
         show_tree()
@@ -978,7 +1027,8 @@ end
 
 -- F5 in the editor on the request at line of the file at path: when the file is
 -- one of the client's, the request is chosen and shown in its window, and
--- true says its response is for the windows of the client
+-- true says its response is for the windows of the client; nil when the
+-- user stays with the changed request in the window: nothing is to be sent
 function M.select_at(path, line)
     if st == nil or st.dir == nil then
         return false
@@ -989,7 +1039,10 @@ function M.select_at(path, line)
             local r = httpfile.at(f.parsed, line)
             for ri, req in ipairs(f.parsed.requests) do
                 if req == r then
-                    st.sel = { file = fi, req = ri }
+                    local id = leave_for(fi .. ":" .. ri)
+                    if not select_id(id) then
+                        return nil
+                    end
                     st.draft = nil
                     show_request()
                     return true
