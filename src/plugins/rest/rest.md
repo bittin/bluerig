@@ -171,7 +171,7 @@ exactly, not rounded.
 |  |  |
 |--|--|
 | Send request | Send the request under the cursor, F5 |
-| Run requests | Send all requests of the file in turn and report their checks |
+| Run requests | Send all requests of the file in turn, with their scripts, and report their checks |
 | Response view | The response formatted, raw or its head only, Shift-F5 |
 | Save response... | Save the body of the response into a file |
 | Environment... | Choose the environment |
@@ -212,7 +212,8 @@ all requests of the directory.
 
 The code runs with the rights of the user, in no sandbox, so nothing runs
 until the user has read and trusted it: the hooks through **Trust hooks...**,
-the scripts of a request when it is first sent. A change of the code asks
+the scripts of a request when it is first sent, those of **Run requests** in
+one question before the run starts. A change of the code asks
 again. Opening a file runs nothing.
 
 The history and the trusted hooks are kept in *rest-history* and

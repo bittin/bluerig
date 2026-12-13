@@ -40,6 +40,7 @@ const mc_editor_plugin_t *mc_editor_plugin_register (void);
 
 static GPtrArray *sent = NULL;  // the URLs
 static char *body = NULL;
+static int finished = 0;  // the requests told to be finished
 
 static GVariant *
 http_call (void *data, const char *method, GVariant *args, GError **error)
@@ -94,11 +95,42 @@ http_call (void *data, const char *method, GVariant *args, GError **error)
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The requests sent get their responses, and those the responses send */
+static void
+respond (void)
+{
+    while (finished < (int) sent->len)
+    {
+        finished++;
+        mc_service_emit ("http", "finished",
+                         g_variant_new_parsed ("{'id': <%x>}", (gint64) finished));
+        idle ();
+    }
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
 static const char requests[] = "### First\n"
                                "GET http://h/one\n"
                                "\n"
                                "### Second\n"
                                "GET http://h/two\n";
+
+static const char scripted[] = "### First\n"
+                               "# @pre {%\n"
+                               "# req.url = req.url .. '?pre=1'\n"
+                               "# %}\n"
+                               "# @post {%\n"
+                               "# ctx.set('token', 'abc')\n"
+                               "# ctx.check(res.status == 200, 'post ran')\n"
+                               "# %}\n"
+                               "GET http://h/one\n"
+                               "\n"
+                               "### Second\n"
+                               "# @pre {%\n"
+                               "# req.url = req.url .. '&pre=2'\n"
+                               "# %}\n"
+                               "GET http://h/two?t={{token}}\n";
 
 static void
 setup (void)
@@ -108,6 +140,7 @@ setup (void)
     editor_setup ("api");
     lua_shipped ();
     sent = g_ptr_array_new_with_free_func (g_free);
+    finished = 0;
     ck_assert (mc_service_register ("http", http_call, NULL, &error));
     (void) mc_editor_plugin_add (mc_editor_plugin_register ());
     lua_load ();
@@ -275,6 +308,63 @@ END_TEST
 
 /* --------------------------------------------------------------------------------------------- */
 
+/* The requests of a file opened in the editor run: the menu HTTP */
+static void
+run_requests (void)
+{
+    const char *error = NULL;
+    edit_arg_t *arg;
+    char *path;
+
+    put ("a.http", scripted);
+    editor_start ();
+    events_publish_runtime_startup ();
+    path = g_build_filename (top, "a.http", (char *) NULL);
+    arg = edit_arg_new (path, 0);
+    ck_assert (edit_load_file_from_filename (dlg, arg));
+    edit_arg_free (arg);
+    g_free (path);
+    idle ();
+    ck_assert_msg (mc_runtime_plugins_invoke_action ("lua", "editor", "rest:run-requests", &error),
+                   "%s", error != NULL ? error : "");
+    idle ();
+}
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the scripts of the requests run in a run, asked about once */
+START_TEST (test_run_scripts)
+{
+    answer ("The scripts of 2 requests", "t");
+    run_requests ();
+    ck_assert (answered ());
+    ck_assert_int_eq (sent->len, 1);
+    // the viewer, a module, is not in the test
+    answer ("No window for the response", T_ENTER);
+    answer ("No window for the response", T_ENTER);
+    respond ();
+    ck_assert (answered ());
+    ck_assert_int_eq (sent->len, 2);
+    ck_assert_str_eq (g_ptr_array_index (sent, 0), "http://h/one?pre=1");
+    ck_assert_str_eq (g_ptr_array_index (sent, 1), "http://h/two?t=abc&pre=2");
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
+/* the scripts not trusted: nothing is sent */
+START_TEST (test_run_not_trusted)
+{
+    answer ("The scripts of 2 requests", T_ENTER);
+    answer ("not trusted: nothing was sent", T_ENTER);
+    run_requests ();
+    ck_assert (answered ());
+    ck_assert_int_eq (sent->len, 0);
+}
+END_TEST
+
+/* --------------------------------------------------------------------------------------------- */
+
 int
 main (void)
 {
@@ -288,6 +378,8 @@ main (void)
     tcase_add_test (tc_core, test_discard);
     tcase_add_test (tc_core, test_stay);
     tcase_add_test (tc_core, test_close);
+    tcase_add_test (tc_core, test_run_scripts);
+    tcase_add_test (tc_core, test_run_not_trusted);
 
     return mctest_run_all (tc_core);
 }
